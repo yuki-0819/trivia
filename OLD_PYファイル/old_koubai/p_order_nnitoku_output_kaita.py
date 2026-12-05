@@ -1,0 +1,269 @@
+import os
+import shutil
+import io
+import csv
+import datetime
+import socket
+import time
+import tkinter
+import tkinter as tk
+from tkinter import ttk
+from tkinter import messagebox
+from tkinter import font
+import tkinter.filedialog as filedialog
+import tkinter.simpledialog as simpledialog
+import getpass
+
+import psycopg2
+from psycopg2 import extras
+import openpyxl
+from openpyxl.styles.borders import Border, Side
+from openpyxl.styles import Font
+from openpyxl.chart import BarChart, Reference, Series, RadarChart, LineChart, PieChart, ProjectedPieChart
+from openpyxl.formatting.rule import Rule, ColorScaleRule, CellIsRule, FormulaRule, ColorScale, FormatObject, IconSet
+from openpyxl.styles import Color, PatternFill, Alignment
+from openpyxl.drawing.image import Image
+import pandas
+import pandas as pd
+import numpy
+from sqlalchemy import create_engine, text
+from sqlalchemy.pool import NullPool
+from sqlalchemy.orm.session import sessionmaker
+
+from program import p_db_conn, p_mail_send_proc
+
+
+def open():
+    parameter, engine, engine_hpbt, engine_kics, engine_str, engine_kp00_h, engine_kp01_k, engine_kp00_y, engine_kp01_a = p_db_conn.open()
+
+    # 修正
+    def btn1_click():
+        try:
+            table_name = "t_material_order.order_list_alumi_kaita"
+            c_l = ["order_number", "parts_no", "material_cd", "material_colour", "plate_thickness", "width", "length",
+                   "quantity", "deadline_1", "deadline_2", "place_of_delivery", "remarks", "processor", "processing_date"]
+            PGDB = psycopg2.connect(parameter)
+            Cur = PGDB.cursor()
+            order = tb_l[0].get()
+            for i, r in enumerate(tb_l):
+                if c_l[i] == "deadline_2":
+                    if r.get() == "":
+                        Cur.execute(f'update {table_name} set {c_l[i]} = %s where order_number = %s;', (None, order,))
+                        continue
+                Cur.execute(f'update {table_name} set {c_l[i]} = %s where order_number = %s;', (r.get(), order,))
+            PGDB.commit()
+            Cur.close()
+            PGDB.close()
+            df_o = pandas.read_sql(sql=text('SELECT * FROM t_material_order.order_list_alumi_kaita'), con=engine.connect())
+            df_o = df_o[["order_number", "parts_no", "material_cd", "material_colour", "plate_thickness", "width", "length",
+                         "quantity", "deadline_1", "deadline_2", "place_of_delivery", "remarks", "processor",
+                         "processing_date"]].copy().fillna("").sort_values('order_number', ascending=True)
+            tree.delete(*tree.get_children())
+            i = 0
+            for r in df_o.itertuples(index=False):
+                tree.insert("", "end", values=r, tags=(str(i),), iid="I" + str(i))
+                if i & 1:
+                    tree.tag_configure(i, background="#CCFFFF")
+                i = i + 1
+            if saved_selection:
+                tree.selection_add(saved_selection)
+                tree.focus(saved_selection)
+                tree.selection_set(saved_selection)
+        except Exception as ex:
+            from program import p_error_proc
+            p_error_proc.open(ex)
+
+    # 処理開始
+    def btn2_click():
+        try:
+            df = pandas.read_sql(sql=text('SELECT * FROM t_material_order.order_list_alumi_kaita'), con=engine.connect()).sort_values('order_number', ascending=True)
+            df = df[["id", "order_number", "parts_no", "material_cd", "material_colour", "plate_thickness", "width",
+                     "length", "quantity", "deadline_1", "deadline_2", "place_of_delivery", "remarks", "processor",
+                     "processing_date"]].copy().fillna("")
+            if df.empty:
+                messagebox.showinfo("エラー", "処理を行うデータがありません")
+                return
+            ans = messagebox.askyesno("確認",
+                                      "このボタンは注文の登録のみを行います。\n注文書の送信を行う場合には「オートメーション」で処理を行ってください。\n処理を続けますか?")
+            if ans is False:
+                return
+            ans = messagebox.askyesno("確認",
+                                      "発注登録を行います。\n処理を続ける場合には承認済みの注文書（海田工場）を選択してください")
+            if ans is False:
+                return
+            PGDB = psycopg2.connect(parameter)
+            Cur = PGDB.cursor()
+            param = pandas.read_sql(sql=text('SELECT * FROM m_system.keep_place'), con=engine.connect())
+            param = param[(param['keep_name'] == "temp保存場所")]
+            addr = ""
+            for r in param.itertuples():
+                addr = r.keep_address
+                break
+            save_file = str(addr) + r'\temp_alm_kaita.xlsx'
+            IDir = os.path.join(os.environ['USERPROFILE'], 'Desktop')
+            send_f_1 = tkinter.filedialog.askopenfilename(initialfile="", initialdir=IDir, title="ファイル選択",
+                                                          filetypes=[("PDFファイル", "*.pdf")])
+            send_f = shutil.copy(send_f_1, os.getcwd() + r'\program\temp\日特向け注文書_海田工場.pdf')
+            shutil.copy(save_file, os.getcwd() + r'\program\temp\日特向け注文書_海田工場.xlsx')
+            df = pandas.read_sql(sql=text('SELECT * FROM m_system.keep_place'), con=engine.connect())
+            df = df[(df['keep_name'] == "注文書_日特")]
+            for r in df.itertuples():
+                shutil.copy(send_f, r.keep_address + "\日特向け注文書_海田工場_" + str(datetime.date.today()) + ".pdf")
+                break
+            df = pandas.read_sql(sql=text('SELECT * FROM t_material_order.order_list_alumi_kaita'), con=engine.connect())
+            col_l = ["order_number", "parts_no", "material_cd", "material_colour", "plate_thickness", "width", "length",
+                     "deadline_1", "deadline_2","place_of_delivery", "remarks", "processor", "processing_date", "quantity"]
+            table_name = "t_material_order.order_hst_nnitoku"
+            sql = f'INSERT INTO {table_name} ({", ".join(col_l)}) VALUES ({", ".join(["%s"] * len(col_l))})'
+            for row in df.itertuples():
+                t_l = []
+                for i, r in enumerate(row):
+                    if i == 0 or i == 1:
+                        continue
+                    t_l.append(r)
+                Cur.execute(sql, t_l)
+            PGDB.commit()
+            # システム発注登録
+            df = pandas.read_sql(sql=text('SELECT * FROM t_material_order.order_list_alumi_kaita'), con=engine.connect())
+            df = df.fillna("")
+            col_l_1 = ["id", "order_number", "parts_no", "material_cd", "material_colour", "plate_thickness", "width",
+                       "length", "quantity", "deadline_1", "place_of_delivery", "remarks", "processor",
+                       "processing_date", "order_source"]
+            col_l_2 = ["order_id", "order_no", "parts_no", "material_code", "standard", "thickness", "width", "length",
+                       "quantity", "deadline", "delivery_destination", "remarks", "processor", "processing_date",
+                       "order_source"]
+            table_name = 't_material_order.order_hst'
+            sql = f'INSERT INTO {table_name} ({", ".join(col_l_2)}) VALUES ({", ".join(["%s"] * len(col_l_2))})'
+            df_hst = pandas.read_sql(sql=text('SELECT * FROM t_material_order.order_hst_nnitoku'), con=engine.connect())
+            for r in df.itertuples():
+                ans_l = []
+                for c in col_l_1:
+                    if c == "id":
+                        df_ans = df_hst[(df_hst['order_number'] == str(r.order_number))]
+                        for row in df_ans.itertuples():
+                            ans = row.id
+                            break
+                        ans_l.append("alm_" + str(ans))
+                    elif c == "deadline_1" or c == "deadline_change":
+                        if getattr(r, c) != "":
+                            ans_l.append(getattr(r, c))
+                        else:
+                            ans_l.append(None)
+                    elif c == "quantity" or c == "quantity_change":
+                        if getattr(r, c) != "":
+                            ans_l.append(int(float(getattr(r, c))))
+                        else:
+                            ans_l.append(None)
+                    elif c == "order_source":
+                        ans_l.append("海田工場")
+                    else:
+                        ans_l.append(getattr(r, c))
+                Cur.execute(sql, ans_l)
+            Cur.execute(f"delete from t_material_order.order_list_alumi_kaita;")
+            PGDB.commit()
+            Cur.close()
+            PGDB.close()
+            tree.delete(*tree.get_children())
+            messagebox.showinfo("完了", "処理完了")
+        except Exception as ex:
+            from program import p_error_proc
+            p_error_proc.open(ex)
+
+    # 情報転記
+    def on_select(ev):
+        try:
+            """Treeviewでアイテムが選択された時のコールバック"""
+            # 選択されたアイテムの値を取得
+            item = tree.focus()
+            if item == "":
+                return
+            values = tree.item(item, "values")
+            values = list(values)
+            # 値をテキストボックスにセット
+            for i, r in enumerate(tb_l):
+                r.delete(0, tk.END)
+                r.insert(0, values[i])
+            global saved_selection
+            saved_selection = tree.selection()
+        except Exception as ex:
+            from program import p_error_proc
+            p_error_proc.open(ex)
+
+    def click_close():
+        sub_win_2.destroy()
+        sub_win_3.destroy()
+
+    sub_win_2 = tkinter.Tk()
+    sub_win_2.title("日特向け注文内容確認_海田工場")
+    sub_win_2.geometry("1350x700")
+    sub_frm_2 = ttk.Frame(sub_win_2)
+    sub_frm_2.place(x=0, y=0, width=1350, height=700)
+    l_tree = ["注文番号", "部品番号", "材料CD", "材質", "板厚", "横幅", "長さ", "数量", "納期_1", "納期_2", "納入場所",
+              "備考", "処理者", "処理日"]
+    tree = ttk.Treeview(sub_win_2)
+    l_tree_c = 0
+    for r in l_tree:
+        l_tree_c += 1
+    tree["columns"] = (", ".join([f"{i}" for i in range(l_tree_c)]))
+    tree["show"] = "headings"
+    i = 0
+    for r in l_tree:
+        tree.heading(i, text=r)
+        tree.column(i, width=100)
+        i += 1
+    tree.place(x=10, y=10, height=640, width=1330, )
+    scroll = tkinter.Scrollbar(tree, orient=tkinter.VERTICAL, command=tree.yview)
+    scroll.pack(side=tkinter.RIGHT, fill="y")
+    tree["yscrollcommand"] = scroll.set
+    scroll2 = tkinter.Scrollbar(tree, orient=tkinter.HORIZONTAL, command=tree.xview)
+    scroll2.pack(side=tkinter.BOTTOM, fill="x")
+    tree["xscrollcommand"] = scroll2.set
+    # ツリーでアイテムが選択されたときにon_select関数を呼び出すように設定
+    tree.bind("<<TreeviewSelect>>", on_select)
+    df_o = pandas.read_sql(sql=text('SELECT * FROM t_material_order.order_list_alumi_kaita'), con=engine.connect())
+    df_o = df_o[["order_number", "parts_no", "material_cd", "material_colour", "plate_thickness", "width",
+                 "length", "quantity", "deadline_1", "deadline_2", "place_of_delivery", "remarks", "processor",
+                 "processing_date"]].copy().fillna("").sort_values('order_number', ascending=True)
+    tree.delete(*tree.get_children())
+    i = 0
+    for r in df_o.itertuples(index=False):
+        tree.insert("", "end", values=r, tags=(str(i),), iid="I" + str(i))
+        if i & 1:
+            tree.tag_configure(i, background="#CCFFFF")
+        i = i + 1
+    sub_btn4 = ttk.Button(sub_frm_2, text="登録", width=100, command=btn2_click)
+    sub_btn4.place(x=1200, y=650, width=80, height=30, anchor=tkinter.NW)
+    sub_frm_2.columnconfigure(0, weight=1)
+    sub_frm_2.rowconfigure(0, weight=1)
+    sub_frm_2.columnconfigure(1, weight=1)
+    # 最大化ボタンを無効にする
+    sub_win_2.resizable(False, False)
+    # 修正入力画面
+    tb_l = []
+    lb_l_1 = ["注文番号", "部品番号", "材料CD", "材質", "板厚", "横幅", "長さ", "数量", "納期_1", "納期_2", "納入場所",
+              "備考", "処理者", "処理日"]
+    sub_win_3 = tkinter.Tk()
+    sub_win_3.title("日特向け注文内容修正_海田工場")
+    sub_win_3.geometry("1350x700")
+    sub_frm_3 = ttk.Frame(sub_win_3)
+    sub_frm_3.place(x=0, y=0, width=1350, height=700)
+    y = 0
+    for i1 in lb_l_1:
+        lb_1 = ttk.Label(sub_frm_3, text=i1, font=("", 15))
+        lb_1.place(x=10, y=10 + y, width=150, height=30, anchor=tkinter.NW)
+        tb_1 = ttk.Entry(sub_frm_3, font=("", 15))
+        tb_1.place(x=160, y=10 + y, width=200, height=30, anchor=tkinter.NW)
+        tb_l.append(tb_1)
+        y += 40
+    sub_btn5 = ttk.Button(sub_frm_3, text="修正", width=100, command=btn1_click)
+    sub_btn5.place(x=1200, y=650, width=80, height=30, anchor=tkinter.NW)
+    sub_frm_3.columnconfigure(0, weight=1)
+    sub_frm_3.rowconfigure(0, weight=1)
+    sub_frm_3.columnconfigure(1, weight=1)
+    # 最大化ボタンを無効にする
+    sub_win_2.resizable(False, False)
+    sub_win_3.resizable(False, False)
+    sub_win_2.protocol("WM_DELETE_WINDOW", click_close)
+    sub_win_3.protocol("WM_DELETE_WINDOW", click_close)
+    sub_frm_2.mainloop()
+    sub_frm_3.mainloop()

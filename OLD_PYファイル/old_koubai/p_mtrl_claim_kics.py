@@ -1,0 +1,2605 @@
+import datetime
+import tkinter as tk
+from tkinter import ttk
+from tkinter import messagebox
+from decimal import Decimal, ROUND_HALF_UP, ROUND_HALF_EVEN
+import calendar
+
+
+import pandas as pd
+import numpy as np
+
+
+from program import p_function_list as function
+
+
+def proc_open(window, title):
+    # 登録処理
+    def btn1_click():
+        try:
+            mes.delete(0, tk.END)
+            mes.insert(0, "登録処理中です")
+            year = tb_l_1[0].get()
+            site = tb_l_1[1].get()
+            site_l = ["2:伊藤忠丸紅鉄鋼", "3:住商メタルワン鋼管", "4:メタルワン西日本", "5:ユニプレス", "6:ユニプレス_カヤ",
+                      "7:ユニプレス_井口", "8:ユニプレス_サンテック", "9:マツダ", "10:サンキン", "11:ワイテック",
+                      "12:マツダスチール", "99:その他"]
+            if site in site_l:
+                df = function.df_read_sql_con(table_name, "", "main")
+                if df is None:
+                    mes.delete(0, tk.END)
+                    mes.insert(0, "処理を行うデータがありません")
+                    function.txt_box_val_del(mes, 5000)
+                    return
+                if site != "1:ALL":
+                    text_d = {'site': site, 'process_year': year}
+                    df = function.df_search(df, text_d, None, None, None, None)
+                ans = df[(df['claim_check'] == "未確認")]
+                if not ans.empty:
+                    mes.delete(0, tk.END)
+                    mes.insert(0, "未確認の項目があります。　　全項目、確認済にしてください")
+                    function.txt_box_val_del(mes, 5000)
+                    return
+            else:
+                mes.delete(0, tk.END)
+                mes.insert(0, "メーカーが選択されていない、若しくは処理できないメーカーです")
+                function.txt_box_val_del(mes, 5000)
+                return
+            ans = messagebox.askyesno("確認", "登録処理を行いますか？")
+            if ans is False:
+                mes.delete(0, tk.END)
+                mes.insert(0, "登録処理をキャンセルしました")
+                function.txt_box_val_del(mes, 5000)
+                return
+            ans = False
+            df_hst = function.df_read_sql_con(table_name_hst, "", "main")
+            if df_hst is not None:
+                for r in df.itertuples():
+                    if site == "1:ALL":
+                        df_hst_ans = df_hst[(df_hst['process_year'] == year) & (df_hst['site'] == str(r.site))]
+                    else:
+                        df_hst_ans = df_hst[(df_hst['process_year'] == year) & (df_hst['site'] == site)]
+                    if not df_hst_ans.empty:
+                        txt = "すでに処理されている年月とサイトがありますが、再度処理を行いますか？\n"
+                        txt += "（再度実行すると処理済みのデータは削除されます）"
+                        if site == "ALL":
+                            txt += "\n処理済み内容：" + str(r.process_year) + "_" + str(r.site)
+                        ans = messagebox.askyesno("確認", txt)
+                        if ans is False:
+                            mes.delete(0, tk.END)
+                            mes.insert(0, "登録処理をキャンセルしました")
+                            function.txt_box_val_del(mes, 5000)
+                            return
+            # 出力データ生成_出力
+            df_kics = function.df_read_sql_con(table_name_kics, "", "main")
+            df_kics['site'] = ""
+            for r in df.itertuples():
+                df_kics.loc[(df_kics['item_no'] == r.item_no), 'site'] = site
+            if site == "1:ALL":
+                df_ans = df_kics[(df_kics['process_year'] == year)]
+            else:
+                df_ans = df_kics[(df_kics['process_year'] == year) & (df_kics['site'] == str(site))]
+            df_ans_drop = df_ans.drop(columns=['item_no', 'process_year', 'site'], axis=1)
+            df_ans_drop["receipt_date"] = pd.to_datetime(df_ans_drop['receipt_date']).dt.strftime('%Y%m%d')
+            df_ans_drop["registration_date_1"] = pd.to_datetime(df_ans_drop['registration_date_1']).dt.strftime('%Y%m%d')
+            df_ans_drop = df_ans_drop.fillna("")
+            df_ans_drop.replace(0, "", inplace=True)
+            df_ans_drop.replace(0.0, "", inplace=True)
+            df_ans_drop.replace("0", "", inplace=True)
+            df_ans_drop.replace("0.0", "", inplace=True)
+            code_d = {"2:伊藤忠丸紅鉄鋼": "1202", "3:住商メタルワン鋼管": "3309", "4:メタルワン西日本": "3679",
+                      "5:ユニプレス": "7525", "6:ユニプレス_カヤ": "7525-1090", "7:ユニプレス_井口": "7525-5080",
+                      "8:ユニプレス_サンテック": "7525-2737", "9:マツダ": "1000", "10:サンキン": "5714",
+                      "11:ワイテック": "1280", "12:マツダスチール": "1240", "99:その他": "9999"}
+            col_l_out = ["仕入先CD", "納品番号", "材料CD", "厚", "巾", "長さ", "部品番号", "部品番号＿色",
+                         "部品番号＿手順", "入庫日", "調整金", "入庫枚数", "入庫重量", "ワークセンタ", "請求先",
+                         "払出先", "ＭＳ搬入先", "新材単価", "支給区分", "運送単価", "コイルNo.", "注文No.", "KLX工事NO",
+                         "登録日", "ミル記号", "オーダNo.", "備考"]
+            if site == "1:ALL":
+                function.csv_output(df_ans_drop, col_l_out, "取込データ_KICS")
+                col_t_where = {"process_year": 1}
+                val_l_where = [year]
+                function.tb_sql_delete(table_name, col_t_where, val_l_where)
+                function.tb_sql_delete(table_name_kics, col_t_where, val_l_where)
+                if ans:
+                    function.tb_sql_delete(table_name_hst, col_t_where, val_l_where)
+                    function.tb_sql_delete(table_name_hst_kics, col_t_where, val_l_where)
+            else:
+                code = code_d[site]
+                function.csv_output(df_ans_drop, col_l_out, "取込データ_KICS_" + str(code))
+                col_t_where = {"site": 1, "process_year": 2}
+                val_l_where = [site, year]
+                function.tb_sql_delete(table_name, col_t_where, val_l_where)
+                for r in df_ans.itertuples():
+                    function.tb_sql_delete(table_name_kics, {"item_no": 1}, [r.item_no])
+                if ans:
+                    function.tb_sql_delete(table_name_hst, col_t_where, val_l_where)
+                    if df_hst is not None:
+                        df_hst_ans = df_hst[(df_hst['process_year'] == year) & (df_hst['site'] == site)]
+                        for r in df_hst_ans.itertuples():
+                            function.tb_sql_delete(table_name_hst_kics, {"item_no": 1}, [r.item_no])
+            # hst追加
+            col_l_int = ['sheets_quantity_claim', 'weight_quantity_claim', 'claim_money', 'sheets_quantity_hst',
+                         'weight_quantity_hst']
+            col_l_float = ['claim_price_claim', 'claim_price_hst']
+            col_l_date = ['delivery_date_hst']
+            function.df_sql_insert(df, table_name_hst, col_l, col_l_int, col_l_float ,col_l_date)
+            col_l_int = ['warehousing_number', 'warehousing_weight']
+            col_l_float = ['adjustment_money', 'new_material_price', 'shipping_price']
+            col_l_date = ['receipt_date', 'registration_date_1']
+            function.df_sql_insert(df_ans, table_name_hst_kics, col_l_kics, col_l_int, col_l_float, col_l_date)
+            tree.delete(*tree.get_children())
+            mes.delete(0, tk.END)
+            mes.insert(0, "登録処理を完了しました")
+        except Exception as ex:
+            function.error_proc(ex)
+
+    # 内容追加
+    def btn2_click():
+
+        # 追加登録
+        def insert_start(insert_text_l):
+            try:
+                mes.delete(0, tk.END)
+                mes.insert(0, "追加処理中です")
+                text_l = []
+                # 項目No付与
+                dt = datetime.date.today()
+                year = dt.strftime('%Y')[2:4]
+                month = dt.strftime('%m')
+                order = "NO" + str(year) + str(month)
+                df = function.df_read_sql_con(table_name, "", "main")
+                if df is None:
+                    df_hst = function.df_read_sql_con(table_name_hst, "", "main")
+                    if df_hst is None:
+                        no_ans = order + "000001"
+                    else:
+                        df_hst['order_year_month'] = df_hst['item_no'].str.slice(0, 8)
+                        df_hst = df_hst[(df_hst['order_year_month'] == order)]
+                        if df_hst.empty:
+                            no_ans = order + "000001"
+                        else:
+                            df_hst = df_hst.fillna("").sort_values(by=['order_number'], ascending=[False])
+                            no = ""
+                            for r in df_hst.itertuples():
+                                no = r.order_number
+                                break
+                            no = int(no[8:14])
+                            if no < 9:
+                                no_ans = order + "00000" + str(no + 1)
+                            elif no < 99:
+                                no_ans = order + "0000" + str(no + 1)
+                            elif no < 999:
+                                no_ans = order + "000" + str(no + 1)
+                            elif no < 9999:
+                                no_ans = order + "00" + str(no + 1)
+                            elif no < 99999:
+                                no_ans = order + "0" + str(no + 1)
+                            else:
+                                no_ans = order + str(no + 1)
+                else:
+                    df['order_year_month'] = df['item_no'].str.slice(0, 8)
+                    df = df[(df['order_year_month'] == order)]
+                    if df.empty:
+                        no_ans = order + "000001"
+                    else:
+                        df = df.fillna("").sort_values(by=['order_number'], ascending=[False])
+                        no = ""
+                        for r in df.itertuples():
+                            no = r.order_number
+                            break
+                        no = int(no[8:14])
+                        if no < 9:
+                            no_ans = order + "00000" + str(no + 1)
+                        elif no < 99:
+                            no_ans = order + "0000" + str(no + 1)
+                        elif no < 999:
+                            no_ans = order + "000" + str(no + 1)
+                        elif no < 9999:
+                            no_ans = order + "00" + str(no + 1)
+                        elif no < 99999:
+                            no_ans = order + "0" + str(no + 1)
+                        else:
+                            no_ans = order + str(no + 1)
+                user_id, name, dt = function.user_data_get()
+                text_l.append(no_ans)
+                text_l.append(tb_1.get())
+                for r in insert_text_l:
+                    text_l.append(r.get())
+                text_l.append("未確認")
+                text_l.append(cb_2.get())
+                text_l.append(user_id)
+                text_l.append(dt)
+                col_l_ins = col_l + ['processor', 'processing_date']
+                col_l_int = []
+                col_l_float = []
+                col_l_date = []
+                function.tb_sql_insert(table_name, col_l_ins, col_l_int, col_l_float, col_l_date, text_l)
+                # 出力データ追加
+                mtrl = text_l[1]
+                text_l = [text_l[0], text_l[1], text_l[2], text_l[3], text_l[4], text_l[6], text_l[7], text_l[8],
+                          text_l[9], text_l[10], text_l[11], text_l[12], text_l[18], text_l[19]]
+                df_info = function.df_read_sql_con(table_name_info, "", "main")
+                df_info = df_info[(df_info['mtrl_code'] == mtrl)]
+                if df_info.empty:
+                    txt = "該当の材料コードで出力用データの情報がありません。\n"
+                    txt += "突合用マスタ_KICS用を確認してください。\n"
+                    txt += "材料コード：" + str(mtrl)
+                    messagebox.showerror("警告", txt)
+                append_l = ["supplier_code", "parts_no_colour", "parts_no_procedure", "adjustment_money", "wc",
+                            "billing_address", "payment_destination", "destination_ms", "provision_division",
+                            "shipping_price", "construction_no_klx", "mill_symbol"]
+                for r in df_info.itertuples():
+                    if text_l[4] == "":
+                        text_l[4] = r.parts_no
+                    if text_l[5] == "":
+                        text_l[5] = r.thickness
+                    if text_l[5] == "":
+                        text_l[5] = r.width
+                    if text_l[6] == "":
+                        text_l[6] = r.length
+                    if text_l[11] == "":
+                        text_l[11] = r.new_material_price
+                    for v in append_l:
+                        text_l.append(getattr(r, v))
+                col_l_ins = ["item_no", "process_year", "order_no_1", "material_code", "parts_no", "thickness",
+                             "width", "length", "receipt_date", "warehousing_number", "warehousing_weight",
+                             "new_material_price", "order_no_2", "delivery_number", "supplier_code",
+                             "parts_no_colour", "parts_no_procedure", "adjustment_money", "wc",
+                             "billing_address", "payment_destination", "destination_ms", "provision_division",
+                             "shipping_price", "construction_no_klx", "mill_symbol"]
+                col_l_int = ["warehousing_number", "warehousing_weight"]
+                col_l_float = ["new_material_price", "adjustment_money", "shipping_price"]
+                col_l_date = ["receipt_date"]
+                function.tb_sql_insert(table_name_kics, col_l_ins, col_l_int, col_l_float ,col_l_date, text_l)
+                btn6_click()
+                mes.delete(0, tk.END)
+                mes.insert(0, "追加処理が完了しました")
+                function.txt_box_val_del(mes, 5000)
+            except Exception as ex:
+                function.error_proc(ex)
+
+        lb_l = ["注文番号", "材料コード", "部品番号", "材質", "板厚", "巾", "長さ", "納品日_請求", "納品枚数_請求",
+                "納品重量_請求", "請求単価_請求", "請求金額", "仕入先コード", "仕入先名", "納品場所コード", "納品場所名",
+                "伝票番号", "納品番号", "納品日_実績", "納品枚数_実績", "納品重量_実績", "請求単価_実績"]
+        time_text_no_l = [7, 18]
+        function.insert_win(window, title, lb_l, time_text_no_l, insert_start)
+
+    # 内容表示・修正
+    def btn3_click(ev):
+
+        # 修正登録
+        def fix_start(fixes_text_l):
+            try:
+                mes.delete(0, tk.END)
+                mes.insert(0, "修正処理中です")
+                text_l = []
+                for r in fixes_text_l:
+                    text_l.append(r.get())
+                for _ in range(2):
+                    del text_l[0]
+                item = tree.focus()
+                values = tree.item(item, "values")
+                values = list(values)
+                user_id, name, dt = function.user_data_get()
+                col_l_up = ["order_number", "mtrl_code", "parts_no", "mtrl_standard", "thickness",
+                            "width", "length", "delivery_date_claim", "sheets_quantity_claim",
+                            "weight_quantity_claim", "claim_price_claim", "claim_money", "supplier_code",
+                            "supplier_name", "location_code", "location_name", "voucher_number",
+                            "delivery_number", "delivery_date_hst", "sheets_quantity_hst", "weight_quantity_hst",
+                            "claim_price_hst", "claim_check", "site", "processor", "processing_date"]
+                col_l_int = ['sheets_quantity_claim', 'claim_money', 'sheets_quantity_hst']
+                col_l_float = ['weight_quantity_claim', 'claim_price_claim', 'weight_quantity_hst', 'claim_price_hst']
+                col_l_date = []
+                col_l_where = {"item_no": 1, "process_year": 2}
+                val_l_where = [values[0], values[1]]
+                text_l = text_l + [user_id, dt]
+                function.tb_sql_update(table_name, col_l_up, col_l_int, col_l_float, col_l_date, col_l_where,
+                                       val_l_where, text_l)
+                del text_l[25]
+                del text_l[24]
+                del text_l[23]
+                del text_l[22]
+                del text_l[21]
+                del text_l[20]
+                del text_l[19]
+                del text_l[18]
+                del text_l[16]
+                del text_l[15]
+                del text_l[14]
+                del text_l[13]
+                del text_l[11]
+                del text_l[3]
+                del text_l[0]
+                col_l_up = ['material_code', 'parts_no', 'thickness', 'width', 'length',
+                            'receipt_date', 'warehousing_number', 'warehousing_weight', 'new_material_price',
+                            'supplier_code', 'delivery_number']
+                col_l_int = ['warehousing_number']
+                col_l_float = ['warehousing_weight', 'new_material_price']
+                col_l_date = []
+                col_l_where = {"item_no": 1}
+                val_l_where = [values[0]]
+                function.tb_sql_update(table_name_kics, col_l_up, col_l_int, col_l_float, col_l_date, col_l_where,
+                                       val_l_where, text_l)
+                btn6_click()
+                if saved_selection:
+                    tree.selection_add(saved_selection)
+                    tree.focus(saved_selection)
+                    tree.selection_set(saved_selection)
+                mes.delete(0, tk.END)
+                mes.insert(0, "修正処理が完了しました")
+                function.txt_box_val_del(mes, 5000)
+            except Exception as ex:
+                function.error_proc(ex)
+
+        global saved_selection
+        saved_selection = tree.selection()
+        first_val_del = 0
+        list_global = False
+        win_global = False
+        btn_name_l = ["修正"]
+        btn_l = [fix_start]
+        time_text_no_l = [9, 20]
+        function.fixes_win(window, title, tree, first_val_del, list_global, win_global, l_tree, btn_name_l,
+                           btn_l, time_text_no_l)
+
+    # 内容削除
+    def btn4_click():
+        try:
+            mes.delete(0, tk.END)
+            mes.insert(0, "内容削除中です")
+            item = tree.focus()
+            if item == "":
+                mes.delete(0, tk.END)
+                mes.insert(0, "削除を行いたい項目が選択されていません")
+                return
+            mes_txt = "選択されている内容を削除しますが、よろしいですか？\n"
+            c_name_l = ["item_no"]
+            val_l = [0]
+            function.tree_item_del(mes_txt, table_name, c_name_l, val_l, tree, mes)
+            mes_txt = "出力データも削除しますか？"
+            function.tree_item_del(mes_txt, table_name_kics, c_name_l, val_l, tree, mes)
+            btn6_click()
+            mes.delete(0, tk.END)
+            mes.insert(0, "削除完了しました")
+            function.txt_box_val_del(mes, 5000)
+        except Exception as ex:
+            function.error_proc(ex)
+
+    # 情報取込
+    def btn5_click():
+        def seq_no(df):
+            # 連番付与
+            dt = datetime.datetime.now()
+            year = dt.strftime('%Y')[2:4]
+            month = dt.strftime('%m')
+            order = "NO" + str(year) + str(month)
+            df_no = function.df_read_sql_con(table_name, "", "main")
+            no_ans = ""
+            df['item_no'] = ""
+            for i, r in enumerate(df.itertuples()):
+                if no_ans == "":
+                    if df_no is None:
+                        df_no_hst = function.df_read_sql_con(table_name_hst, "", "main")
+                        if df_no_hst is None:
+                            no_ans = order + "000001"
+                        else:
+                            df_no_hst['order_year_month'] = df_no_hst['item_no'].str.slice(0, 6)
+                            df_no_hst = df_no_hst[(df_no_hst['order_year_month'] == order)]
+                            if df_no_hst.empty:
+                                no_ans = order + "000001"
+                            else:
+                                df_no_hst = df_no_hst.fillna("").sort_values(by=['item_no'], ascending=[False])
+                                no = ""
+                                for row in df_no_hst.itertuples():
+                                    no = row.item_no
+                                    break
+                                no = int(no[8:14])
+                                if no < 9:
+                                    no_ans = order + "00000" + str(no + 1)
+                                elif no < 99:
+                                    no_ans = order + "0000" + str(no + 1)
+                                elif no < 999:
+                                    no_ans = order + "000" + str(no + 1)
+                                elif no < 9999:
+                                    no_ans = order + "00" + str(no + 1)
+                                elif no < 99999:
+                                    no_ans = order + "0" + str(no + 1)
+                                else:
+                                    no_ans = order + str(no + 1)
+                        #df.loc[(df['order_number'] == r.order_number), 'item_no'] = no_ans
+                        df.at[i, 'item_no'] = no_ans
+                    else:
+                        df_no = df_no.fillna("")
+                        df_no['order_year_month'] = df_no['item_no'].str.slice(0, 6)
+                        df_no_ans = df_no[(df_no['order_year_month'] == order)]
+                        if df_no_ans.empty:
+                            no_ans = order + "000001"
+                        else:
+                            df_no_ans = df_no_ans.fillna("").sort_values(by=['item_no'], ascending=[False])
+                            no = ""
+                            for row in df_no_ans.itertuples():
+                                no = row.item_no
+                                break
+                            no = int(no[8:14])
+                            if no < 9:
+                                no_ans = order + "00000" + str(no + 1)
+                            elif no < 99:
+                                no_ans = order + "0000" + str(no + 1)
+                            elif no < 999:
+                                no_ans = order + "000" + str(no + 1)
+                            elif no < 9999:
+                                no_ans = order + "00" + str(no + 1)
+                            elif no < 99999:
+                                no_ans = order + "0" + str(no + 1)
+                            else:
+                                no_ans = order + str(no + 1)
+                        #df.loc[(df['order_number'] == r.order_number), 'item_no'] = no_ans
+                        df.at[i, 'item_no'] = no_ans
+                else:
+                    no = int(no_ans[8:14])
+                    if no < 9:
+                        no_ans = order + "00000" + str(no + 1)
+                    elif no < 99:
+                        no_ans = order + "0000" + str(no + 1)
+                    elif no < 999:
+                        no_ans = order + "000" + str(no + 1)
+                    elif no < 9999:
+                        no_ans = order + "00" + str(no + 1)
+                    elif no < 99999:
+                        no_ans = order + "0" + str(no + 1)
+                    else:
+                        no_ans = order + str(no + 1)
+                    #df.loc[(df['order_number'] == r.order_number), 'item_no'] = no_ans
+                    df.at[i, 'item_no'] = no_ans
+            return df
+        def uni_1(df_order):
+            df_order['deadline_change'] = df_order['deadline_change'].fillna("")
+            df_order['delivery_date'] = df_order['delivery_date'].fillna("")
+            df_order['quantity_change'] = df_order['quantity_change'].fillna("")
+            df_order['quantity_achievements'] = df_order['quantity_achievements'].fillna("")
+            df_order = df_order[(df_order['order_id'].str.startswith('yuni'))]
+            df_order.loc[(df_order['deadline_change'] != ""), 'deadline'] = df_order['deadline_change']
+            df_order.loc[(df_order['delivery_date'] != ""), 'deadline'] = df_order['delivery_date']
+            df_order.loc[(df_order['quantity_change'] != ""), 'quantity'] = df_order['quantity_change']
+            df_order.loc[(df_order['quantity_achievements'] != ""), 'quantity'] = df_order['quantity_achievements']
+            return df_order
+        def uni_2(df_order, df_acc, df_mtrl_info, df_info):
+            df_order = df_order[(df_order['quantity'] != 0)]
+            if df_order.empty:
+                mes.delete(0, tk.END)
+                mes.insert(0, "対象年月での要求実績がありません")
+                function.txt_box_val_del(mes, 5000)
+                return
+            col_l_ins = ['order_number', 'mtrl_code', 'parts_no', 'mtrl_standard', 'thickness', 'width',
+                         'length', 'delivery_date_claim', 'sheets_quantity_claim', 'weight_quantity_claim',
+                         'claim_price_claim', 'claim_money', 'site', 'process_year', 'delivery_number',
+                         'item_no', 'supplier_code', 'supplier_name', 'location_code', 'location_name',
+                         'voucher_number', 'delivery_date_hst', 'sheets_quantity_hst', 'weight_quantity_hst',
+                         'claim_price_hst', 'claim_check', 'processor', 'processing_date']
+            df = pd.DataFrame(columns=col_l_ins)
+            df['mtrl_code'] = df_order['material_code']
+            df['parts_no'] = df_order['parts_no']
+            df['mtrl_standard'] = df_order['standard']
+            df['thickness'] = df_order['thickness'].astype("str")
+            df['width'] = df_order['width'].astype("str")
+            df['length'] = df_order['length'].astype("str")
+            df['delivery_date_claim'] = df_order['deadline']
+            df['weight_quantity_claim'] = df_order['quantity'].astype("float")
+            df['claim_price_claim'] = 0
+            df['site'] = site
+            df['process_year'] = m_year
+            df['supplier_code'] = "7525"
+            df['supplier_name'] = "ユニプレス九州"
+            df = df.fillna("")
+            del df_order
+            # 不足情報付与
+            for r in df_mtrl_info.itertuples():
+                ans = df[(df['mtrl_code'] == r.material_code)]
+                if not ans.empty:
+                    df.loc[(df['mtrl_code'] == r.material_code), 'location_name'] = r.delivery_destination
+            for r in df_info.itertuples():
+                ans = df[(df['mtrl_code'] == r.mtrl_code)]
+                if not ans.empty:
+                    df.loc[(df['mtrl_code'] == r.mtrl_code), 'location_code'] = r.billing_address
+                    df.loc[(df['mtrl_code'] == r.mtrl_code), 'claim_price_claim'] = r.new_material_price
+                    df.loc[(df['mtrl_code'] == r.mtrl_code), 'claim_price_hst'] = r.new_material_price
+            del df_mtrl_info
+            df['claim_price_claim'] = df['claim_price_claim'].replace("", 0)
+            df['weight_quantity_claim'] = df['weight_quantity_claim'].replace("", 0)
+            df['claim_money'] = df['claim_price_claim'] * df['weight_quantity_claim']
+            df['claim_money'] = df['claim_money'].apply(dec_0)
+            # 実績突合
+            df_acc = df_acc[(df_acc['material_code'].str.startswith('U'))]
+            df_acc = df_acc.fillna("")
+            for r in df_acc.itertuples():
+                df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date), 'delivery_date_hst'] = r.receipt_date
+                if r.unit_2 != "kg":
+                    df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date), 'sheets_quantity_hst'] = r.quantity_2
+                df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date), 'weight_quantity_hst'] = r.quantity_1
+            df = df.fillna("")
+            df['weight_quantity_claim'] = df['weight_quantity_claim'].replace("", 0)
+            df['weight_quantity_hst'] = df['weight_quantity_hst'].replace("", 0)
+            for r in df.itertuples():
+                if float(r.weight_quantity_claim) != 0:
+                    if float(r.weight_quantity_claim) == float(r.weight_quantity_hst):
+                        if r.delivery_date_claim == r.delivery_date_hst:
+                            df.loc[(df['mtrl_code'] == r.mtrl_code) & (df['delivery_date_claim'] == r.delivery_date_claim), 'claim_check'] = "確認済"
+                            df.loc[(df['mtrl_code'] == r.mtrl_code) & (df['delivery_date_claim'] == r.delivery_date_claim), 'processor'] = "SYSTEM"
+                            df.loc[(df['mtrl_code'] == r.mtrl_code) & (df['delivery_date_claim'] == r.delivery_date_claim), 'processing_date'] = dt
+                        else:
+                            df.loc[(df['mtrl_code'] == r.mtrl_code) & (df['delivery_date_claim'] == r.delivery_date_claim), 'claim_check'] = "未確認"
+                    else:
+                        df.loc[(df['mtrl_code'] == r.mtrl_code) & (df['delivery_date_claim'] == r.delivery_date_claim), 'claim_check'] = "未確認"
+                else:
+                    df.loc[(df['mtrl_code'] == r.mtrl_code) & (df['delivery_date_claim'] == r.delivery_date_claim), 'claim_check'] = "未確認"
+            del df_acc
+            return df, col_l_ins
+        def uni_3(df, col_l_ins):
+            df = seq_no(df)
+            df['processor'] = name
+            df['processing_date'] = dt
+            tbl_ins(df, df_info, col_l_ins)
+        def tbl_ins(df, df_info, col_l_ins):
+            df['weight_quantity_claim'] = df['weight_quantity_claim'].fillna(0)
+            df['weight_quantity_claim'] = df['weight_quantity_claim'].replace("", 0)
+            df['weight_quantity_claim'] = df['weight_quantity_claim'].map(dec_2)
+            df['claim_price_claim'] = df['claim_price_claim'].fillna(0)
+            df['claim_price_claim'] = df['claim_price_claim'].replace("", 0)
+            df['claim_price_claim'] = df['claim_price_claim'].map(dec_2)
+            df['weight_quantity_hst'] = df['weight_quantity_hst'].fillna(0)
+            df['weight_quantity_hst'] = df['weight_quantity_hst'].replace("", 0)
+            df['weight_quantity_hst'] = df['weight_quantity_hst'].map(dec_2)
+            df['claim_price_hst'] = df['claim_price_hst'].fillna(0)
+            df['claim_price_hst'] = df['claim_price_hst'].replace("", 0)
+            df['claim_price_hst'] = df['claim_price_hst'].map(dec_2)
+            col_l_int = ["sheets_quantity_claim", "claim_money", "sheets_quantity_hst"]
+            col_l_float = ["weight_quantity_claim", "claim_price_claim", "weight_quantity_hst", "claim_price_hst"]
+            col_l_date = ["delivery_date_claim", "delivery_date_hst"]
+            function.df_sql_insert(df, table_name, col_l_ins, col_l_int, col_l_float, col_l_date)
+            # 出力データ追加
+            df_kics = pd.DataFrame(columns=col_l_kics)
+            df_kics['item_no'] = df['item_no']
+            df_kics['process_year'] = df['process_year']
+            df_kics['supplier_code'] = df['supplier_code']
+            df_kics['delivery_number'] = df['delivery_number']
+            df_kics['material_code'] = df['mtrl_code']
+            df_kics['parts_no'] = df['parts_no']
+            df_kics['thickness'] = df['thickness']
+            df_kics['width'] = df['width']
+            df_kics['length'] = df['length']
+            df_kics['receipt_date'] = df['delivery_date_claim']
+            df_kics['warehousing_number'] = df['sheets_quantity_claim']
+            df_kics['warehousing_weight'] = df['weight_quantity_claim']
+            df_kics['new_material_price'] = df['claim_price_claim']
+            df_kics['registration_date_1'] = datetime.date.today()
+            del df
+            ng_flag = ""
+            for r in df_kics.itertuples():
+                df_info_ans = df_info[(df_info['mtrl_code'] == r.material_code)]
+                if not df_info_ans.empty:
+                    for row in df_info_ans.itertuples():
+                        df_kics.loc[(df_kics['material_code'] == row.mtrl_code), 'parts_no_colour'] = row.parts_no_colour
+                        df_kics.loc[(df_kics['material_code'] == row.mtrl_code), 'parts_no_procedure'] = row.parts_no_procedure
+                        df_kics.loc[(df_kics['material_code'] == row.mtrl_code), 'adjustment_money'] = row.adjustment_money
+                        df_kics.loc[(df_kics['material_code'] == row.mtrl_code), 'ws'] = row.wc
+                        df_kics.loc[(df_kics['material_code'] == row.mtrl_code), 'billing_address'] = row.billing_address
+                        df_kics.loc[(df_kics['material_code'] == row.mtrl_code), 'payment_destination'] = row.payment_destination
+                        df_kics.loc[(df_kics['material_code'] == row.mtrl_code), 'destination_ms'] = row.destination_ms
+                        df_kics.loc[(df_kics['material_code'] == row.mtrl_code), 'provision_division'] = row.provision_division
+                        df_kics.loc[(df_kics['material_code'] == row.mtrl_code), 'shipping_price'] = row.shipping_price
+                        df_kics.loc[(df_kics['material_code'] == row.mtrl_code), 'construction_no_klx'] = row.construction_no_klx
+                        df_kics.loc[(df_kics['material_code'] == row.mtrl_code), 'mill_symbol'] = row.mill_symbol
+                        break
+                else:
+                    ng_flag = "on"
+            del df_info
+            df_kics['warehousing_weight'] = df_kics['warehousing_weight'].fillna(0)
+            df_kics['warehousing_weight'] = df_kics['warehousing_weight'].map(dec_2)
+            df_kics['adjustment_money'] = df_kics['adjustment_money'].fillna(0)
+            df_kics['adjustment_money'] = df_kics['adjustment_money'].map(dec_2)
+            df_kics['new_material_price'] = df_kics['new_material_price'].fillna(0)
+            df_kics['new_material_price'] = df_kics['new_material_price'].map(dec_2)
+            df_kics['shipping_price'] = df_kics['shipping_price'].fillna(0)
+            df_kics['shipping_price'] = df_kics['shipping_price'].map(dec_2)
+            col_l_int = ["warehousing_number"]
+            col_l_float = ["warehousing_weight", "adjustment_money", "new_material_price", "shipping_price"]
+            col_l_date = ["receipt_date", "registration_date_1"]
+            function.df_sql_insert(df_kics, table_name_kics, col_l_kics, col_l_int, col_l_float, col_l_date)
+            if ng_flag == "on":
+                txt = "マスターへ材料コードが存在しない明細がありましたので、出力データで必要値が入力されていない明細があります"
+                messagebox.showerror("警告", txt)
+            btn6_click()
+        try:
+            mes.delete(0, tk.END)
+            mes.insert(0, "請求内容取込中です")
+            site = tb_l_1[1].get()
+            m_year = tb_l_1[0].get()
+            site_l = ["2:伊藤忠丸紅鉄鋼", "3:住商メタルワン鋼管", "4:メタルワン西日本", "5:ユニプレス", "6:ユニプレス_カヤ",
+                      "7:ユニプレス_井口", "8:ユニプレス_サンテック", "9:マツダ", "10:サンキン", "11:ワイテック",
+                      "12:マツダスチール", "99:その他"]
+            if site in site_l:
+                col_l_mtrl_info = 'material_code, parts_no, standard, thickness, width, length, delivery_destination, trading_company_name'
+                col_l_info = 'mtrl_code, pipe_code, thickness, length, parts_no, parts_no_colour, parts_no_procedure, adjustment_money, wc, billing_address, payment_destination, new_material_price, provision_division, destination_ms, shipping_price, construction_no_klx, mill_symbol'
+                col_l_order = 'order_id, order_no, material_code, parts_no, standard, thickness, width, length, delivery_destination, deadline, deadline_change, delivery_date, quantity, quantity_change, quantity_achievements, unit'
+                col_l_acc = 'material_code, size, receipt_date, quantity_1, quantity_2, unit_2'
+                df_mtrl_info = function.df_read_sql_con(table_name_mtrl_info, col_l_mtrl_info, "main")
+                df_info = function.df_read_sql_con(table_name_info, col_l_info, "main")
+                df_order = function.df_read_sql_con(table_name_order_hst, col_l_order, "main")
+                ans = calendar.monthrange(int(m_year[0:4]), int(m_year[4:6]))[1]
+                year_s = datetime.datetime.strptime(str(m_year[0:4]) + str(m_year[4:6]) + "01", "%Y%m%d").date()
+                year_e = datetime.datetime.strptime(str(m_year[0:4]) + str(m_year[4:6]) + str(ans), "%Y%m%d").date()
+                df_order['deadline'] = pd.to_datetime(df_order['deadline']).dt.date
+                df_order = df_order[(df_order['deadline'] >= year_s) & (df_order['deadline'] <= year_e)]
+                df_acc = function.df_read_sql_con(table_name_out_acc, col_l_acc, "main")
+                df_acc = df_acc[(df_acc['receipt_date'] >= year_s) & (df_acc['receipt_date'] <= year_e)]
+            else:
+                mes.delete(0, tk.END)
+                mes.insert(0, "ALLまたは存在しないサイトではデータ取込は出来ません")
+                return
+            user_id, name, dt = function.user_data_get()
+            dec_0 = lambda x: int(float(Decimal(str(x)).quantize(Decimal('0'), rounding=ROUND_HALF_UP)))
+            dec_2 = lambda x: float(Decimal(str(x)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+            if site == "2:伊藤忠丸紅鉄鋼":
+                excel_col_no = 2
+                excel_val_no = None
+                import_sheet_name = "明細 "
+                csv_col_no = 0
+                csv_val_no = None
+                df_file = function.df_read_excel_or_csv_con(excel_col_no, excel_val_no, import_sheet_name, csv_col_no, csv_val_no)
+                if df_file is None:
+                    return
+                col_l_ins = ['order_number', 'mtrl_code', 'parts_no', 'mtrl_standard', 'thickness', 'width',
+                             'length', 'delivery_date_claim', 'sheets_quantity_claim', 'weight_quantity_claim',
+                             'claim_price_claim', 'claim_money', 'site', 'process_year', 'delivery_number',
+                             'item_no', 'supplier_code', 'supplier_name', 'location_code', 'location_name',
+                             'voucher_number', 'delivery_date_hst', 'sheets_quantity_hst', 'weight_quantity_hst',
+                             'claim_price_hst', 'claim_check', 'processor', 'processing_date']
+                df = pd.DataFrame(columns=col_l_ins)
+                if int(df_file.shape[1]) == 37:
+                    df_file = df_file.drop(df_file.index[-1])
+                    col = df_file.shape[1]
+                    col_l_dammy = []
+                    for i in range(col):
+                        col_l_dammy.append("col_" + str(i))
+                    df_file.columns = col_l_dammy
+                    df['order_number'] = df_file['col_1']
+                    df['mtrl_code'] = df_file['col_4']
+                    df['parts_no'] = df_file['col_3']
+                    df['mtrl_standard'] = df_file['col_5']
+                    df['thickness'] = df_file['col_6'].astype('str')
+                    df['width'] = df_file['col_7'].astype('str')
+                    df['length'] = df_file['col_9'].astype('str')
+                    df['delivery_date_claim'] = df_file['col_11']
+                    df['sheets_quantity_claim'] = df_file['col_10'].astype('str').str.replace('枚', '').astype('float').astype('int')
+                    df['weight_quantity_claim'] = df_file['col_13'].astype('str').str.replace('kg', '').astype('float')
+                    df['claim_price_claim'] = df_file['col_14'].astype('float')
+                    df['claim_money'] = df_file['col_15'].astype('float').astype('int')
+                elif int(df_file.shape[1]) == 14:
+                    df['order_number'] = df_file['注文番号']
+                    df['mtrl_code'] = df_file['材料CD']
+                    df['parts_no'] = df_file['部品番号']
+                    df['mtrl_standard'] = df_file['材質']
+                    df['thickness'] = df_file['サイズ_板厚'].astype('str')
+                    df['width'] = df_file['サイズ_巾'].astype('str')
+                    df['length'] = df_file['サイズ_長さ'].astype('str')
+                    df['delivery_date_claim'] = df_file['入庫日']
+                    df['sheets_quantity_claim'] = df_file['数量'].astype('str').str.replace(",", "").str.replace('枚', '').astype('float').astype('int')
+                    df['weight_quantity_claim'] = df_file['入庫重量'].astype('str').str.replace(",", "").str.replace('kg', '').astype('float')
+                    df['claim_price_claim'] = df_file['単価'].astype('str').str.replace(",", "").astype('float')
+                    df['claim_money'] = df_file['金額'].astype('str').str.replace(",", "").astype('float').astype('int')
+                else:
+                    mes.delete(0, tk.END)
+                    mes.insert(0, f"エラー　　取込元のファイルの列数（{df_file.shape[1]}列）と、処理先の列数が一致しません。")
+                    function.txt_box_val_del(mes, 5000)
+                    return
+                df['site'] = site
+                df['process_year'] = m_year
+                df['claim_check'] = "未確認"
+                df['processor'] = name
+                df['processing_date'] = dt
+                del df_file
+                for i, r in enumerate(df.itertuples()):
+                    if isinstance(r.delivery_date_claim, datetime.datetime):
+                        data = r.delivery_date_claim.date()
+                        df.at[i, 'delivery_date_claim'] = data
+                    elif type(r.delivery_date_claim) == datetime.datetime:
+                        data = r.delivery_date_claim.date()
+                        df.at[i, 'delivery_date_claim'] = data
+                    elif type(r.delivery_date_claim) == datetime.date:
+                        continue
+                    elif type(r.delivery_date_claim) == str:
+                        data = str(r.delivery_date_claim).replace("-", "").replace("/", "")
+                        data = datetime.datetime.strptime(data, "%Y%m%d").date()
+                        df.at[i, 'delivery_date_claim'] = data
+                    elif type(r.delivery_date_claim) == int:
+                        data = (datetime.datetime(1899, 12, 30) + datetime.timedelta(r.delivery_date_claim)).strftime('%Y-%m-%d')
+                        df.at[i, 'delivery_date_claim'] = data
+                    else:
+                        df.at[i, 'delivery_date_claim'] = ""
+                # 明細情報付与
+                df['supplier_code'] = "1202"
+                df['supplier_name'] = "伊藤忠丸紅鉄鋼"
+                for r in df_mtrl_info.itertuples():
+                    ans = df[(df['mtrl_code'] == r.material_code)]
+                    if not ans.empty:
+                        df.loc[(df['mtrl_code'] == r.material_code), 'location_name'] = r.delivery_destination
+                for r in df_info.itertuples():
+                    ans = df[(df['mtrl_code'] == r.mtrl_code)]
+                    if not ans.empty:
+                        df.loc[(df['mtrl_code'] == r.mtrl_code), 'location_code'] = r.billing_address
+                        df.loc[(df['mtrl_code'] == r.mtrl_code), 'claim_price_hst'] = r.new_material_price
+                del df_mtrl_info
+                # 実績突合
+                df_order = df_order.fillna("")
+                df_order = df_order[(df_order['order_id'].str.startswith('alm'))]
+                df_order.loc[(df_order['deadline_change'] != ""), 'deadline'] = df_order['deadline_change']
+                df_order.loc[(df_order['delivery_date'] != ""), 'deadline'] = df_order['delivery_date']
+                df['unit'] = ""
+                for i, r in enumerate(df_order.itertuples()):
+                    df.loc[(df['order_number'] == r.order_no), 'unit'] = str(r.unit)
+                    if str(r.quantity_achievements) != "":
+                        df.loc[(df['order_number'] == r.order_no), 'delivery_date_hst'] = r.deadline
+                        if str(r.unit) == "枚":
+                            df.loc[(df['order_number'] == r.order_no), 'sheets_quantity_hst'] = int(float(r.quantity_achievements))
+                        else:
+                            df.loc[(df['order_number'] == r.order_no), 'weight_quantity_hst'] = float(r.quantity_achievements)
+
+                    elif str(r.quantity_change) != "":
+                        df.loc[(df['order_number'] == r.order_no), 'delivery_date_hst'] = r.deadline
+                        if str(r.unit) == "枚":
+                            df.loc[(df['order_number'] == r.order_no), 'sheets_quantity_hst'] = int(float(r.quantity_change))
+                        else:
+                            df.loc[(df['order_number'] == r.order_no), 'weight_quantity_hst'] = float(r.quantity_change)
+                    else:
+                        df.loc[(df['order_number'] == r.order_no), 'delivery_date_hst'] = r.deadline
+                        if str(r.unit) == "枚":
+                            df.loc[(df['order_number'] == r.order_no), 'sheets_quantity_hst'] = r.quantity
+                        else:
+                            df.loc[(df['order_number'] == r.order_no), 'weight_quantity_hst'] = r.quantity
+                for r in df.itertuples():
+                    if str(r.unit) == "枚":
+                        if float(r.sheets_quantity_claim) == float(r.sheets_quantity_hst):
+                            df.loc[(df['order_number'] == r.order_number), 'claim_check'] = "確認済"
+                            df.loc[(df['order_number'] == r.order_number), 'processor'] = "SYSTEM"
+                    else:
+                        if float(r.weight_quantity_claim) == float(r.weight_quantity_hst):
+                            df.loc[(df['order_number'] == r.order_number), 'claim_check'] = "確認済"
+                            df.loc[(df['order_number'] == r.order_number), 'processor'] = "SYSTEM"
+                df = df.drop(columns=['unit'], axis=1)
+                del df_order
+                # 納品番号付与
+                no = "I001"
+                df = df.reset_index(drop=True)
+                for i, r in enumerate(df.itertuples()):
+                    if i == 0:
+                        df.at[i, 'delivery_number'] = no
+                    elif 1 <= i <= 8:
+                        count = no[1:4]
+                        no = "I00" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 9 or i <= 98:
+                        count = no[1:4]
+                        no = "I0" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 99:
+                        count = no[1:4]
+                        no = "I" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    else:
+                        df.at[i, 'delivery_number'] = None
+                df = seq_no(df)
+                tbl_ins(df, df_info, col_l_ins)
+                subject = "伊藤忠丸紅鉄鋼"
+            elif site == "6:ユニプレス_カヤ":
+                df_order = uni_1(df_order)
+                df_order = df_order[(df_order['delivery_destination'] == "カヤ工業")]
+                df, col_l_ins = uni_2(df_order, df_acc, df_mtrl_info, df_info)
+                # 納品番号付与
+                no = "UKK001"
+                df = df.reset_index(drop=True)
+                for i, r in enumerate(df.itertuples(index=False)):
+                    if i == 0:
+                        df.at[i, 'delivery_number'] = no
+                    elif 1 <= i <= 8:
+                        count = no[3:6]
+                        no = "UKK00" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 9 or i <= 98:
+                        count = no[3:6]
+                        no = "UKK0" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 99:
+                        count = no[3:6]
+                        no = "UKK" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    else:
+                        df.at[i, 'delivery_number'] = None
+                uni_3(df, col_l_ins)
+                subject = "ユニプレス_カヤ工業"
+            elif site == "7:ユニプレス_井口":
+                df_order = uni_1(df_order)
+                df_order = df_order[(df_order['delivery_destination'] == "井口鉄工所")]
+                df, col_l_ins = uni_2(df_order, df_acc, df_mtrl_info, df_info)
+                # 納品番号付与
+                no = "UKI001"
+                df = df.reset_index(drop=True)
+                for i, r in enumerate(df.itertuples()):
+                    if i == 0:
+                        df.at[i, 'delivery_number'] = no
+                    elif 1 <= i <= 8:
+                        count = no[3:6]
+                        no = "UKI00" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 9 or i <= 98:
+                        count = no[3:6]
+                        no = "UKI0" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 99:
+                        count = no[3:6]
+                        no = "UKI" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    else:
+                        df.at[i, 'delivery_number'] = None
+                uni_3(df, col_l_ins)
+                subject = "ユニプレス_井口"
+            elif site == "8:ユニプレス_サンテック":
+                df_order = uni_1(df_order)
+                df_order = df_order[(df_order['delivery_destination'] == "サンテック")]
+                df, col_l_ins = uni_2(df_order, df_acc, df_mtrl_info, df_info)
+                # 納品番号付与
+                no = "UKS001"
+                df = df.reset_index(drop=True)
+                for i, r in enumerate(df.itertuples()):
+                    if i == 0:
+                        df.at[i, 'delivery_number'] = no
+                    elif 1 <= i <= 8:
+                        count = no[3:6]
+                        no = "UKS00" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 9 or i <= 98:
+                        count = no[3:6]
+                        no = "UKS0" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 99:
+                        count = no[3:6]
+                        no = "UKS" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    else:
+                        df.at[i, 'delivery_number'] = None
+                uni_3(df, col_l_ins)
+                subject = "ユニプレス_サンテック"
+            elif site == "3:住商メタルワン鋼管":
+                excel_col_no = 1
+                excel_val_no = None
+                import_sheet_name = "DATA"
+                csv_col_no = 0
+                csv_val_no = None
+                df_file = function.df_read_excel_or_csv_con(excel_col_no, excel_val_no, import_sheet_name, csv_col_no, csv_val_no)
+                if df_file is None:
+                    return
+                col_l_ins = ["item_no", "process_year", "order_number", "mtrl_code", "parts_no",
+                             "mtrl_standard", "thickness", "width", "length", "delivery_date_claim",
+                             "sheets_quantity_claim", "weight_quantity_claim", "claim_price_claim",
+                             "claim_money", "supplier_code", "supplier_name", "location_code",
+                             "location_name", "voucher_number", "delivery_date_hst", "sheets_quantity_hst",
+                             "weight_quantity_hst", "claim_price_hst", "claim_check", "processor",
+                             "processing_date", "site", "delivery_number"]
+                df = pd.DataFrame(columns=col_l_ins)
+                if int(df_file.shape[1]) == 37:
+                    df_file = df_file.drop(columns=df_file.columns[df_file.columns.get_loc('売上金額') + 1:])
+                    df_file = df_file.drop(df_file.index[-1])
+                    num_rows = df_file.shape[0] - 1
+                    while df_file.iat[num_rows, 0] == "":
+                        df_file = df_file.drop(df_file.index[-1])
+                        num_rows -= 1
+                    col = df_file.shape[1]
+                    col_l_dammy = []
+                    for i in range(col):
+                        col_l_dammy.append("col_" + str(i))
+                    df_file.columns = col_l_dammy
+                    df['delivery_date_claim'] = df_file['col_0']
+                    df['voucher_number'] = df_file['col_1']
+                    df['mtrl_standard'] = df_file['col_4']
+                    df[['thickness', 'width']] = df_file['col_5'].str.split('x', expand=True).astype("str")
+                    df['length'] = df_file['col_6'].astype("str")
+                    df['sheets_quantity_claim'] = df_file['col_7'].fillna(0).astype("int")
+                    df['weight_quantity_claim'] = df_file['col_8'].fillna(0).astype("float")
+                    df['claim_price_claim'] = df_file['col_9'].fillna(0).astype("float")
+                    df['claim_money'] = df_file['col_10']
+                    df = df.dropna(subset=['claim_money'])
+                    df['claim_money'] = df['claim_money'].fillna(0).astype("int")
+                elif int(df_file.shape[1]) == 11:
+                    df['delivery_date_claim'] = df_file['売上日'].astype("str")
+                    df['voucher_number'] = df_file['売上伝票番号']
+                    df['mtrl_standard'] = df_file['商品名']
+                    df[['thickness', 'width']] = df_file['寸法'].str.split('x', expand=True).astype("str")
+                    df['length'] = df_file['長さ'].astype("str")
+                    df['sheets_quantity_claim'] = df_file['売上数量'].astype("str").str.replace(",", "").astype("int")
+                    df['weight_quantity_claim'] = df_file['売上重量'].astype("str").str.replace(",", "").astype("float")
+                    df['claim_price_claim'] = df_file['売上単価'].fillna(0).astype("float")
+                    df['claim_money'] = df_file['売上金額'].astype("str").str.replace(",", "")
+                    df['claim_money'] = df['claim_money'].fillna(0).astype("int")
+                else:
+                    mes.delete(0, tk.END)
+                    mes.insert(0, f"エラー　　取込元のファイルの列数（{df_file.shape[1]}列）と、処理先の列数が一致しません。")
+                    function.txt_box_val_del(mes, 5000)
+                    return
+                df['site'] = site
+                df['process_year'] = m_year
+                df['claim_check'] = "未確認"
+                df['processor'] = name
+                df['processing_date'] = dt
+                del df_file
+                for i, r in enumerate(df.itertuples()):
+                    if isinstance(r.delivery_date_claim, datetime.datetime):
+                        data = r.delivery_date_claim.date()
+                        df.at[i, 'delivery_date_claim'] = data
+                    elif type(r.delivery_date_claim) == datetime.datetime:
+                        data = r.delivery_date_claim.date()
+                        df.at[i, 'delivery_date_claim'] = data
+                    elif type(r.delivery_date_claim) == datetime.date:
+                        continue
+                    elif type(r.delivery_date_claim) == str:
+                        data = str(r.delivery_date_claim).replace("-", "").replace("/", "")
+                        data = datetime.datetime.strptime(data, "%Y%m%d").date()
+                        df.at[i, 'delivery_date_claim'] = data
+                    elif type(r.delivery_date_claim) == int:
+                        data = (datetime.datetime(1899, 12, 30) + datetime.timedelta(r.delivery_date_claim)).strftime('%Y-%m-%d')
+                        df.at[i, 'delivery_date_claim'] = data
+                    else:
+                        df.at[i, 'delivery_date_claim'] = ""
+                # 材料コード割当
+                df['thickness'] = df['thickness'].fillna("")
+                df['thickness'] = df['thickness'].apply(lambda x: str(float(x)) if pd.notnull(x) and x != '' and not isinstance(x, str) else x)
+                df['length'] = df['length'].fillna("")
+                df['length'] = df['length'].apply(lambda x: str(int(float(x))) if pd.notnull(x) and x != '' and not isinstance(x, str) else x)
+                df_info['thickness'] = df_info['thickness'].fillna("")
+                df_info['thickness'] = df_info['thickness'].apply(lambda x: str(float(x)) if pd.notnull(x) and x != '' and not isinstance(x, str) else x)
+                df_info['length'] = df_info['length'].fillna("")
+                df_info['length'] = df_info['length'].apply(lambda x: str(int(float(x))) if pd.notnull(x) and x != '' and not isinstance(x, str) else x)
+                for r in df.itertuples():
+                    df_mst_ans = df_info[(df_info['pipe_code'] == r.mtrl_standard) & (df_info['thickness'] == r.thickness) & (df_info['length'] == r.length)]
+                    for row in df_mst_ans.itertuples():
+                        df.loc[(df['mtrl_standard'] == r.mtrl_standard) & (df['thickness'] == r.thickness) & (df['length'] == r.length), 'mtrl_code'] = row.mtrl_code  # 材料コード
+                        df.loc[(df['mtrl_standard'] == r.mtrl_standard) & (df['thickness'] == r.thickness) & (df['length'] == r.length), 'parts_no'] = row.parts_no  # 部品番号
+                        df.loc[(df['mtrl_standard'] == r.mtrl_standard) & (df['thickness'] == r.thickness) & (df['length'] == r.length), 'claim_price_hst'] = float(row.new_material_price)  # 単価
+                        df.loc[(df['mtrl_standard'] == r.mtrl_standard) & (df['thickness'] == r.thickness) & (df['length'] == r.length), 'location_code'] = row.billing_address  # 払い出し先
+                        break
+                # 明細不足情報付与
+                df['supplier_code'] = "3309"
+                df['supplier_name'] = "住商メタルワン鋼管"
+                for r in df_mtrl_info.itertuples():
+                    ans = df[(df['mtrl_code'] == r.material_code)]
+                    if not ans.empty:
+                        df.loc[(df['mtrl_code'] == r.material_code), 'location_name'] = r.delivery_destination
+                del df_mtrl_info
+                # 実績突合
+                df['thickness'] = df['thickness'].str.replace('.0', '', regex=False)
+                df['width'] = df['width'].apply(lambda x: str(float(x)) if pd.notnull(x) and x != '' and not isinstance(x, str) else x)
+                df['width'] = df['width'].str.replace('.0', '', regex=False)
+                df['length'] = df['length'].str.replace('.0', '', regex=False)
+                df['size'] = df['thickness'] + "*" + df['width'] + "*" + df['length']
+                for r in df_acc.itertuples():
+                    size = str(r.size).replace("*ｱｴﾝ", "").replace("(3%)", "")
+                    ans = df[(df['size'] == size) & (df['delivery_date_claim'] == r.receipt_date)]
+                    if not ans.empty:
+                        df.loc[(df['size'] == size) & (df['delivery_date_claim'] == r.receipt_date), 'delivery_date_hst'] = r.receipt_date
+                        df.loc[(df['size'] == size) & (df['delivery_date_claim'] == r.receipt_date), 'sheets_quantity_hst'] = r.quantity_2
+                        df.loc[(df['size'] == size) & (df['delivery_date_claim'] == r.receipt_date), 'weight_quantity_hst'] = r.quantity_1
+                for r in df.itertuples():
+                    if float(r.weight_quantity_claim) == float(r.weight_quantity_hst):
+                        if r.delivery_date_claim == r.delivery_date_hst:
+                            df.loc[(df['size'] == r.size) & (df['delivery_date_claim'] == r.delivery_date_claim), 'claim_check'] = "確認済"
+                            df.loc[(df['size'] == r.size) & (df['delivery_date_claim'] == r.delivery_date_claim), 'processor'] = "SYSTEM"
+                df_sum = df.groupby(['mtrl_standard', 'size', 'delivery_date_claim'])[["sheets_quantity_claim", "weight_quantity_claim"]].sum().reset_index()
+                for r in df_acc.itertuples():
+                    for row in df_sum.itertuples():
+                        if r.receipt_date == row.delivery_date_claim and r.size == row.size:
+                            if r.quantity_1 == row.weight_quantity_claim:
+                                df.loc[(df['size'] == row.size) & (df['delivery_date_claim'] == row.delivery_date_claim) &(df['mtrl_standard'] == row.mtrl_standard), 'claim_check'] = "確認済"
+                                df.loc[(df['size'] == row.size) & (df['delivery_date_claim'] == row.delivery_date_claim) &(df['mtrl_standard'] == row.mtrl_standard), 'processor'] = "SYSTEM"
+                                break
+                del df_acc
+                del ans
+                del df_sum
+                # 納品番号付与
+                no = "MSM001"
+                df = df.reset_index(drop=True)
+                for i, r in enumerate(df.itertuples()):
+                    if i == 0:
+                        df.at[i, 'delivery_number'] = no
+                    elif 1 <= i <= 8:
+                        count = no[3:6]
+                        no = "MSM00" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 9 or i <= 98:
+                        count = no[3:6]
+                        no = "MSM0" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 99:
+                        count = no[3:6]
+                        no = "MSM" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    else:
+                        df.at[i, 'delivery_number'] = None
+                df = seq_no(df)
+                df = df.dropna(subset=['voucher_number'])
+                tbl_ins(df, df_info, col_l_ins)
+                subject = "住商メタルワン鋼管"
+            elif site == "4:メタルワン西日本":
+                excel_col_no = 3
+                excel_val_no = None
+                import_sheet_name = "明細"
+                csv_col_no = 0
+                csv_val_no = None
+                df_file = function.df_read_excel_or_csv_con(excel_col_no, excel_val_no, import_sheet_name, csv_col_no, csv_val_no)
+                if df_file is None:
+                    return
+                col_l_ins = ["item_no", "process_year", "order_number", "mtrl_code", "parts_no",
+                             "mtrl_standard", "thickness", "width", "length", "delivery_date_claim",
+                             "sheets_quantity_claim", "weight_quantity_claim", "claim_price_claim",
+                             "claim_money", "supplier_code", "supplier_name", "location_code", "location_name",
+                             "voucher_number", "delivery_date_hst", "sheets_quantity_hst", "weight_quantity_hst",
+                             "claim_price_hst", "claim_check", "processor", "processing_date", "site",
+                             "delivery_number"]
+                df = pd.DataFrame(columns=col_l_ins)
+                if int(df_file.shape[1]) == 10:  # CSV取込
+                    df['voucher_number'] = df_file['伝票番号']
+                    df['delivery_date_claim'] = df_file['受渡年月日']
+                    df[['mtrl_standard', 'thickness', 'parts_no']] = df_file['品目名称'].str.split(' ', expand=True).astype("str")
+                    df[['thickness', 'width', 'length']] = df['thickness'].str.split('X', expand=True).astype("str")
+                    df['sheets_quantity_claim'] = df_file['数量'].fillna(0).astype("int")
+                    df['weight_quantity_claim'] = df_file['重量（KG）'].fillna(0).astype("float")
+                    df['claim_price_claim'] = df_file['単価'].fillna(0).astype("float")
+                    df['claim_money'] = df_file['税抜額'].str.replace(",", "")
+                else:
+                    mes.delete(0, tk.END)
+                    mes.insert(0, f"エラー　　取込元のファイルの列数（{df_file.shape[1]}列）と、処理先の列数が一致しません。")
+                    function.txt_box_val_del(mes, 5000)
+                    return
+                df = df.dropna(subset=['claim_money'])
+                df['claim_money'] = df['claim_money'].fillna(0).astype("int")
+                df['site'] = site
+                df['process_year'] = m_year
+                df['claim_check'] = "未確認"
+                df['processor'] = name
+                df['processing_date'] = dt
+                del df_file
+                for i, r in enumerate(df.itertuples()):
+                    if isinstance(r.delivery_date_claim, datetime.datetime):
+                        data = r.delivery_date_claim.date()
+                        df.at[i, 'delivery_date_claim'] = data
+                    elif type(r.delivery_date_claim) == datetime.datetime:
+                        data = r.delivery_date_claim.date()
+                        df.at[i, 'delivery_date_claim'] = data
+                    elif type(r.delivery_date_claim) == datetime.date:
+                        continue
+                    elif type(r.delivery_date_claim) == str:
+                        data = str(r.delivery_date_claim).replace("-", "").replace("/", "")
+                        data = datetime.datetime.strptime(data, "%Y%m%d").date()
+                        df.at[i, 'delivery_date_claim'] = data
+                    elif type(r.delivery_date_claim) == int:
+                        data = (datetime.datetime(1899, 12, 30) + datetime.timedelta(r.delivery_date_claim)).strftime('%Y-%m-%d')
+                        df.at[i, 'delivery_date_claim'] = data
+                    else:
+                        df.at[i, 'delivery_date_claim'] = ""
+                # 材料コード割当
+                df_mtrl_info['standard'] = df_mtrl_info['standard'].str.replace('-H', '', regex=False)
+                df_mtrl_info['thickness'] = df_mtrl_info['thickness'].fillna("")
+                df_mtrl_info['thickness'] = df_mtrl_info['thickness'].apply(lambda x: str(float(x)) if pd.notnull(x) and x != '' else x)
+                df_mtrl_info['width'] = df_mtrl_info['width'].fillna("")
+                df_mtrl_info['width'] = df_mtrl_info['width'].apply(lambda x: str(int(float(x))) if pd.notnull(x) and x != '' else x)
+                df['thickness'] = df['thickness'].fillna("")
+                #df['thickness'] = df['thickness'].apply(lambda x: str(float(x)) if pd.notnull(x) and x != '' else x)
+                df['thickness'] = df['thickness'].apply(lambda x: str(float(x)) if pd.notnull(x) and x != '' and not isinstance(x, str) else x)
+                df['width'] = df['width'].fillna("")
+                #df['width'] = df['width'].apply(lambda x: str(int(float(x))) if pd.notnull(x) and x != '' else x)
+                df['width'] = df['width'].apply(lambda x: str(float(x)) if pd.notnull(x) and x != '' and not isinstance(x, str) else x)
+                for r in df.itertuples():
+                    df_mst_ans = df_mtrl_info[(df_mtrl_info['standard'] == r.mtrl_standard) & (df_mtrl_info['thickness'] == r.thickness) & (df_mtrl_info['width'] == r.width)]
+                    for row in df_mst_ans.itertuples():
+                        df.loc[(df['mtrl_standard'] == r.mtrl_standard) & (df['thickness'] == r.thickness) & (df['width'] == r.width), 'mtrl_code'] = row.material_code  # 材料コード
+                        df.loc[(df['mtrl_standard'] == r.mtrl_standard) & (df['thickness'] == r.thickness) & (df['width'] == r.width), 'location_name'] = row.delivery_destination  # 納品場所
+                del df_mtrl_info
+                # 明細不足情報付与
+                df['supplier_code'] = "3679"
+                df['supplier_name'] = "メタルワン西日本"
+                for r in df_info.itertuples():
+                    ans = df[(df['mtrl_code'] == r.mtrl_code)]
+                    if not ans.empty:
+                        df.loc[(df['mtrl_code'] == r.mtrl_code), 'claim_price_hst'] = r.new_material_price
+                        df.loc[(df['mtrl_code'] == r.mtrl_code), 'location_code'] = r.billing_address
+                # 実績突合
+                df['thickness'] = df['thickness'].str.replace('.0', '', regex=False)
+                df['size'] = df['thickness'] + "*" + df['width'] + "*" + df['length']
+                for r in df_acc.itertuples():
+                    size = str(r.size).replace("*ｱｴﾝ", "").replace("(3%)", "")
+                    ans = df[(df['size'] == size) & (df['delivery_date_claim'] == r.receipt_date)]
+                    if not ans.empty:
+                        df.loc[(df['size'] == size) & (df['delivery_date_claim'] == r.receipt_date), 'delivery_date_hst'] = r.receipt_date
+                        df.loc[(df['size'] == size) & (df['delivery_date_claim'] == r.receipt_date), 'sheets_quantity_hst'] = r.quantity_2
+                        df.loc[(df['size'] == size) & (df['delivery_date_claim'] == r.receipt_date), 'weight_quantity_hst'] = r.quantity_1
+                for r in df.itertuples():
+                    if float(r.weight_quantity_claim) == float(r.weight_quantity_hst):
+                        if r.delivery_date_claim == r.delivery_date_hst:
+                            df.loc[(df['voucher_number'] == r.voucher_number), 'claim_check'] = "確認済"
+                            df.loc[(df['voucher_number'] == r.voucher_number), 'processor'] = "SYSTEM"
+                for r in df_acc.itertuples():
+                    df.loc[(df['weight_quantity_claim'] == r.quantity_1) & (df['delivery_date_claim'] == r.receipt_date - datetime.timedelta(days=1)), 'delivery_date_hst'] = r.receipt_date
+                    df.loc[(df['weight_quantity_claim'] == r.quantity_1) & (df['delivery_date_claim'] == r.receipt_date - datetime.timedelta(days=1)), 'sheets_quantity_hst'] = r.quantity_2
+                    df.loc[(df['weight_quantity_claim'] == r.quantity_1) & (df['delivery_date_claim'] == r.receipt_date - datetime.timedelta(days=1)), 'weight_quantity_hst'] = r.quantity_1
+                    df.loc[(df['weight_quantity_claim'] == r.quantity_1) & (df['delivery_date_claim'] == r.receipt_date - datetime.timedelta(days=1)), 'claim_check'] = "確認済"
+                    df.loc[(df['weight_quantity_claim'] == r.quantity_1) & (df['delivery_date_claim'] == r.receipt_date - datetime.timedelta(days=1)), 'processor'] = "SYSTEM"
+                del df_acc
+                # 納品番号付与
+                no = "MSSM001"
+                df = df.reset_index(drop=True)
+                for i, r in enumerate(df.itertuples()):
+                    if i == 0:
+                        df.at[i, 'delivery_number'] = no
+                    elif 1 <= i <= 8:
+                        count = no[4:7]
+                        no = "MSSM00" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 9 or i <= 98:
+                        count = no[4:7]
+                        no = "MSSM0" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 99:
+                        count = no[4:7]
+                        no = "MSSM" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    else:
+                        df.at[i, 'delivery_number'] = None
+                df = seq_no(df)
+                df = df.dropna(subset=['item_no'])
+                tbl_ins(df, df_info, col_l_ins)
+                subject = "メタルワン西日本"
+            elif site == "9:マツダ":
+                df_file = function.df_read_csv_con(None, None)
+                if df_file is None:
+                    mes.delete(0, tk.END)
+                    mes.insert(0, "データ取込をキャンセルしました")
+                    function.txt_box_val_del(mes, 5000)
+                    return
+                col_l_ins = ["code", "code_name", "year", "month", "material_code", "construction_no",
+                             "bat_no", "slip_no", "day", "weight", "dummy_1", "unit_price", "dummy_2",
+                             "sales_amount", "dummy_3", "dummy_4", "dummy_5", "tax_district",
+                             "registration_number"]
+                if int(df_file.shape[1]) != len(col_l_ins):
+                    mes.delete(0, tk.END)
+                    mes.insert(0, "取込データの列数が取込先（DB）と一致しません")
+                    function.txt_box_val_del(mes, 5000)
+                    return
+                df_file.columns = col_l_ins
+                df_file = df_file.fillna("")
+                df_file = df_file[(df_file['code'] == "1423") & (df_file['material_code'] != "")]
+                df_file['sales_amount'] = df_file['sales_amount'].str.replace(",", "")
+                df_file['weight'] = df_file['weight'].str.replace(",", "").astype('float')
+                df_file['unit_price'] = df_file['unit_price'].str.replace(",", "").astype('float')
+                df_file['sales_amount'] = df_file['sales_amount'].str.replace(",", "").astype('int')
+                df_file = df_file.sort_values(by=["material_code", "day"], ascending=[True, True])
+                col_l_ins = ['order_number', 'mtrl_code', 'parts_no', 'mtrl_standard', 'thickness', 'width',
+                             'length', 'delivery_date_claim', 'sheets_quantity_claim', 'weight_quantity_claim',
+                             'claim_price_claim', 'claim_money', 'site', 'process_year', 'delivery_number',
+                             'item_no', 'supplier_code', 'supplier_name', 'location_code', 'location_name',
+                             'voucher_number', 'delivery_date_hst', 'sheets_quantity_hst', 'weight_quantity_hst',
+                             'claim_price_hst', 'claim_check', 'processor', 'processing_date']
+                df = pd.DataFrame(columns=col_l_ins)
+                df['mtrl_code'] = df_file['material_code']
+                df['voucher_number'] = df_file['slip_no']
+                df['sheets_quantity_claim'] = 0
+                df['weight_quantity_claim'] = df_file['weight']
+                df['claim_price_claim'] = df_file['unit_price']
+                df['claim_money'] = df_file['sales_amount']
+                df['delivery_date_claim'] = "20" + df_file['day']
+                df['delivery_date_claim'] = pd.to_datetime(df['delivery_date_claim'], format='%Y%m%d').dt.date
+                df['site'] = site
+                df['process_year'] = m_year
+                df['claim_check'] = "未確認"
+                df['processor'] = name
+                df['processing_date'] = dt
+                del df_file
+                # 材料情報追記
+                df['supplier_code'] = "1000"
+                df['supplier_name'] = "マツダ"
+                for r in df_mtrl_info.itertuples():
+                    ans = df[(df['mtrl_code'] == r.material_code)]
+                    if not ans.empty:
+                        df.loc[(df['mtrl_code'] == r.material_code), 'location_name'] = r.delivery_destination
+                        df.loc[(df['mtrl_code'] == r.material_code), 'parts_no'] = r.parts_no
+                        df.loc[(df['mtrl_code'] == r.material_code), 'mtrl_standard'] = r.standard
+                        df.loc[(df['mtrl_code'] == r.material_code), 'thickness'] = str(r.thickness)
+                        df.loc[(df['mtrl_code'] == r.material_code), 'width'] = str(r.width)
+                        df.loc[(df['mtrl_code'] == r.material_code), 'length'] = str(r.length)
+                for r in df_info.itertuples():
+                    ans = df[(df['mtrl_code'] == r.mtrl_code)]
+                    if not ans.empty:
+                        df.loc[(df['mtrl_code'] == r.mtrl_code), 'claim_price_hst'] = float(r.new_material_price)
+                        df.loc[(df['mtrl_code'] == r.mtrl_code), 'location_code'] = r.billing_address
+                del df_mtrl_info
+                # 実績突合
+                for r in df_acc.itertuples():
+                    ans = df[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date)]
+                    if not ans.empty:
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date), 'delivery_date_hst'] = r.receipt_date
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date), 'sheets_quantity_hst'] = r.quantity_2
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date), 'weight_quantity_hst'] = r.quantity_1
+                df = df.fillna("")
+                df['weight_quantity_claim'] = df['weight_quantity_claim'].replace("", 0)
+                df['weight_quantity_hst'] = df['weight_quantity_hst'].replace("", 0)
+                for r in df.itertuples():
+                    if float(r.weight_quantity_claim) != 0:
+                        if float(r.weight_quantity_claim) == float(r.weight_quantity_hst):
+                            if r.delivery_date_claim == r.delivery_date_hst:
+                                df.loc[(df['voucher_number'] == r.voucher_number), 'claim_check'] = "確認済"
+                                df.loc[(df['voucher_number'] == r.voucher_number), 'processor'] = "SYSTEM"
+                df_sum = df.groupby(['mtrl_code', 'delivery_date_claim'])[["sheets_quantity_claim", "weight_quantity_claim"]].sum().reset_index()
+                for r in df_acc.itertuples():
+                    for row in df_sum.itertuples():
+                        if r.receipt_date == row.delivery_date_claim and r.material_code == row.mtrl_code:
+                            if r.quantity_1 == row.weight_quantity_claim:
+                                df.loc[(df['mtrl_code'] == row.mtrl_code) & (df['delivery_date_claim'] == row.delivery_date_claim), 'claim_check'] = "確認済"
+                                df.loc[(df['mtrl_code'] == row.mtrl_code) & (df['delivery_date_claim'] == row.delivery_date_claim), 'processor'] = "SYSTEM"
+                                break
+                del df_acc
+                del df_sum
+                # 納品番号付与
+                df = df.reset_index(drop=True)
+                no = "MCK001"
+                for i, r in enumerate(df.itertuples()):
+                    if i == 0:
+                        df.at[i, 'delivery_number'] = no
+                    elif 1 <= i <= 8:
+                        count = no[3:6]
+                        no = "MCK00" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 9 or i <= 98:
+                        count = no[3:6]
+                        no = "MCK0" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 99:
+                        count = no[3:6]
+                        no = "MCK" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    else:
+                        df.at[i, 'delivery_number'] = None
+                df = seq_no(df)
+                tbl_ins(df, df_info, col_l_ins)
+                subject = "マツダ"
+            elif site == "10:サンキン":
+                # 追加
+                def btn71_click():
+                    for r in tb_l:
+                        if r.get() == "":
+                            mes_san.delete(0, tk.END)
+                            mes_san.insert(0, "未入力項目があります。　　全項目入力してください")
+                            function.txt_box_val_del(mes, 5000)
+                            return
+                    site = tb_l_1[1].get()
+                    txt_l = []
+                    for r in tb_l:
+                        txt_l.append(r.get())
+                    col_l_ins = ["order_number", "voucher_number", "mtrl_code", "parts_no", "mtrl_standard",
+                                 "thickness", "width", "length", "delivery_date_claim", "sheets_quantity_claim",
+                                 "weight_quantity_claim", "claim_price_claim", "supplier_code", "location_code"]
+                    new_row = pd.DataFrame(columns=col_l_ins)
+                    new_row.loc[len(new_row)] = txt_l
+                    col_l_ins = ['order_number', 'mtrl_code', 'parts_no', 'mtrl_standard', 'thickness',
+                                 'width', 'length', 'delivery_date_claim', 'sheets_quantity_claim',
+                                 'weight_quantity_claim', 'claim_price_claim', 'claim_money', 'site',
+                                 'process_year', 'delivery_number', 'item_no', 'supplier_code', 'supplier_name',
+                                 'location_code', 'location_name', 'voucher_number', 'delivery_date_hst',
+                                 'sheets_quantity_hst', 'weight_quantity_hst', 'claim_price_hst', 'claim_check',
+                                 'processor', 'processing_date']
+                    df = pd.DataFrame(columns=col_l_ins)
+                    df['order_number'] = new_row['order_number']
+                    df['voucher_number'] = new_row['voucher_number']
+                    df['mtrl_code'] = new_row['mtrl_code']
+                    df['parts_no'] = new_row['parts_no']
+                    df['mtrl_standard'] = new_row['mtrl_standard']
+                    df['thickness'] = new_row['thickness']
+                    df['width'] = new_row['width']
+                    df['length'] = new_row['length']
+                    df['delivery_date_claim'] = pd.to_datetime(new_row['delivery_date_claim']).dt.date
+                    df['sheets_quantity_claim'] = new_row['sheets_quantity_claim']
+                    df['weight_quantity_claim'] = new_row['weight_quantity_claim'].astype('int')
+                    df['claim_price_claim'] = new_row['claim_price_claim'].astype('float')
+                    df['supplier_code'] = new_row['supplier_code']
+                    df['location_code'] = new_row['location_code']
+                    df['claim_money'] = df['weight_quantity_claim'] * df['claim_price_claim']
+                    df['claim_money'] = df['claim_money'].apply(dec_0)
+                    df['site'] = site
+                    df['process_year'] = m_year
+                    df['claim_check'] = "未確認"
+                    df['processor'] = name
+                    df['processing_date'] = dt
+                    # 不足情報追記
+                    for r in df_mtrl_info.itertuples():
+                        ans = df[(df['mtrl_code'] == r.material_code)]
+                        if not ans.empty:
+                            df.loc[(df['mtrl_code'] == r.material_code), 'supplier_name'] = r.trading_company_name
+                    for r in df_info.itertuples():
+                        ans = df[(df['mtrl_code'] == r.mtrl_code)]
+                        if not ans.empty:
+                            df.loc[(df['mtrl_code'] == r.mtrl_code), 'claim_price_hst'] = r.new_material_price
+                    # 実績突合
+                    for r in df_acc.itertuples():
+                        ans = df[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date)]
+                        if not ans.empty:
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date), 'delivery_date_hst'] = r.receipt_date
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date), 'sheets_quantity_hst'] = r.quantity_2
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date), 'weight_quantity_hst'] = r.quantity_1
+                    df = df.fillna("")
+                    df.replace("None", "", inplace=True)
+                    df['weight_quantity_claim'].replace('', 0, inplace=True)
+                    df['weight_quantity_hst'].replace('', 0, inplace=True)
+                    for r in df.itertuples():
+                        if float(r.weight_quantity_claim) != 0:
+                            if float(r.weight_quantity_claim) == float(r.weight_quantity_hst):
+                                if r.delivery_date_claim == r.delivery_date_hst:
+                                    df.loc[(df['voucher_number'] == r.voucher_number), 'claim_check'] = "確認済"
+                                    df.loc[(df['voucher_number'] == r.voucher_number), 'processor'] = "SYSTEM"
+                    df_sum = df.groupby(['mtrl_code', 'delivery_date_claim'])[["sheets_quantity_claim", "weight_quantity_claim"]].sum().reset_index()
+                    for r in df_acc.itertuples():
+                        for row in df_sum.itertuples():
+                            if r.receipt_date == row.delivery_date_claim and r.material_code == row.mtrl_code:
+                                if r.quantity_1 == row.weight_quantity_claim:
+                                    df.loc[(df['mtrl_code'] == row.mtrl_code) & (df['delivery_date_claim'] == row.delivery_date_claim), 'claim_check'] = "確認済"
+                                    df.loc[(df['mtrl_code'] == row.mtrl_code) & (df['delivery_date_claim'] == row.delivery_date_claim), 'processor'] = "SYSTEM"
+                                    break
+                    # 納品番号付与
+                    no = "SKK001"
+                    df = df.reset_index(drop=True)
+                    for i, r in enumerate(df.itertuples()):
+                        if i == 0:
+                            df.at[i, 'delivery_number'] = no
+                        elif 1 <= i <= 8:
+                            count = no[3:6]
+                            no = "SKK00" + str(int(count) + 1)
+                            df.at[i, 'delivery_number'] = no
+                        elif i >= 9 or i <= 98:
+                            count = no[3:6]
+                            no = "SKK0" + str(int(count) + 1)
+                            df.at[i, 'delivery_number'] = no
+                        elif i >= 99:
+                            count = no[3:6]
+                            no = "SKK" + str(int(count) + 1)
+                            df.at[i, 'delivery_number'] = no
+                        else:
+                            df.at[i, 'delivery_number'] = None
+                    df = seq_no(df)
+                    tbl_ins(df, df_info, col_l_ins)
+                    san_win.destroy()
+
+                # 情報転記
+                def on_select(ev):
+                    try:
+                        """Treeviewでアイテムが選択された時のコールバック"""
+                        # 選択されたアイテムの値を取得
+                        item = tree_san.focus()
+                        if item == "":
+                            return
+                        values = tree_san.item(item, "values")
+                        values = list(values)
+                        tb_3.delete(0, tk.END)
+                        tb_3.insert(0, values[0])
+                        tb_4.delete(0, tk.END)
+                        tb_4.insert(0, values[1])
+                        tb_5.delete(0, tk.END)
+                        tb_5.insert(0, values[2])
+                        tb_6.delete(0, tk.END)
+                        tb_6.insert(0, values[3])
+                        tb_7.delete(0, tk.END)
+                        tb_7.insert(0, values[4])
+                        tb_8.delete(0, tk.END)
+                        tb_8.insert(0, values[5])
+                        tb_13.delete(0, tk.END)
+                        tb_13.insert(0, values[6])
+                        tb_14.delete(0, tk.END)
+                        tb_14.insert(0, values[7])
+                        global saved_selection
+                        saved_selection = tree_san.selection()
+                    except Exception as ex:
+                        function.error_proc(ex)
+
+                san_win, san_frm = function.sub_win_generate_main(window, title, __file__)
+                col_l_san = ["mtrl_code", "parts_no", "mtrl_standard", "thickness", "width", "length",
+                             "supplier_code", "location_code"]
+                l_tree_san = ["材料コード", "部品番号", "材質", "板厚", "巾", "長さ", "仕入先コード", "納品場所コード"]
+                df = function.df_read_sql_con(table_name_hst, "", "main")
+                if df is not None:
+                    df = df.drop_duplicates(subset=['mtrl_code'], keep='first')
+                    df = df[col_l_san].copy()
+                    df = df.fillna("").sort_values('item_no', ascending=False)
+                tree_san = function.tk_tree(san_frm, l_tree_san, 10, 10, 400, 1330, df, "S", on_select)
+                tb_l = []
+                txt_box_l = [san_frm, "注文番号", 15, 10, 420, 90, 30, 15, 100, 420, 100, 30]
+                tb_1 = function.txt_box(txt_box_l)
+                tb_l.append(tb_1)
+                txt_box_l = [san_frm, "伝票番号", 15, 220, 420, 90, 30, 15, 320, 420, 150, 30]
+                tb_2 = function.txt_box(txt_box_l)
+                tb_l.append(tb_2)
+                txt_box_l = [san_frm, "材料コード", 15, 490, 420, 100, 30, 15, 600, 420, 120, 30]
+                tb_3 = function.txt_box(txt_box_l)
+                tb_l.append(tb_3)
+                txt_box_l = [san_frm, "部品番号", 15, 740, 420, 90, 30, 15, 840, 420, 150, 30]
+                tb_4 = function.txt_box(txt_box_l)
+                tb_l.append(tb_4)
+                txt_box_l = [san_frm, "材質", 15, 1010, 420, 60, 30, 15, 1080, 420, 220, 30]
+                tb_5 = function.txt_box(txt_box_l)
+                tb_l.append(tb_5)
+                txt_box_l = [san_frm, "板厚", 15, 10, 460, 60, 30, 15, 80, 460, 70, 30]
+                tb_6 = function.txt_box(txt_box_l)
+                tb_l.append(tb_6)
+                txt_box_l = [san_frm, "巾", 15, 170, 460, 50, 30, 15, 230, 460, 100, 30]
+                tb_7 = function.txt_box(txt_box_l)
+                tb_l.append(tb_7)
+                txt_box_l = [san_frm, "長さ", 15, 350, 460, 60, 30, 15, 420, 460, 100, 30]
+                tb_8 = function.txt_box(txt_box_l)
+                tb_l.append(tb_8)
+                txt_box_l = [san_frm, "納品日", 15, 540, 460, 90, 30, 15, 640, 460, 150, 30]
+                tb_9 = function.txt_box(txt_box_l)
+                tb_9.bind("<FocusOut>", lambda event: function.check_and_format_date(tb_9, mes_san))
+                tb_l.append(tb_9)
+                txt_box_l = [san_frm, "枚数", 15, 10, 500, 50, 30, 15, 70, 500, 100, 30]
+                tb_10 = function.txt_box(txt_box_l)
+                tb_l.append(tb_10)
+                txt_box_l = [san_frm, "重量", 15, 190, 500, 50, 30, 15, 250, 500, 100, 30]
+                tb_11 = function.txt_box(txt_box_l)
+                tb_l.append(tb_11)
+                txt_box_l = [san_frm, "単価", 15, 370, 500, 50, 30, 15, 430, 500, 100, 30]
+                tb_12 = function.txt_box(txt_box_l)
+                tb_l.append(tb_12)
+                txt_box_l = [san_frm, "仕入先コード", 15, 550, 500, 120, 30, 15, 680, 500, 100, 30]
+                tb_13 = function.txt_box(txt_box_l)
+                tb_l.append(tb_13)
+                txt_box_l = [san_frm, "納品場所コード", 15, 800, 500, 120, 30, 15, 930, 500, 100, 30]
+                tb_14 = function.txt_box(txt_box_l)
+                tb_l.append(tb_14)
+                sub_btn_71 = ttk.Button(san_frm, text="項目追加", width=100, command=btn71_click)
+                sub_btn_71.place(x=1230, y=610, width=80, height=30, anchor=tk.NW)
+                mes_san = ttk.Entry(san_frm, font=("", 15))
+                mes_san.place(x=20, y=650, width=1300, height=30, anchor=tk.NW)
+                mes_san.insert(0, "追加を行いたい明細を入力し「項目追加」を押してください")
+                subject = "サンキン"
+            elif site == "99:その他":
+                df_file = function.df_read_csv_con(0, None)
+                if df_file is None:
+                    mes.delete(0, tk.END)
+                    mes.insert(0, "取込処理をキャンセルしました")
+                    function.txt_box_val_del(mes, 5000)
+                    return
+                col_l_ins = ["注文番号", "材料コード", "部品番号", "材質", "板厚", "巾", "長さ", "納品日_請求",
+                             "納品枚数_請求", "納品重量_請求", "請求単価_請求", "請求金額", "仕入先コード", "納品場所コード"]
+                check_l = []
+                for r in df_file.itertuples():
+                    check_l.append(r.注文番号)
+                    for c in col_l_ins:
+                        if getattr(r, c) == "":
+                            mes.delete(0, tk.END)
+                            mes.insert(0, "取込データ内に空白箇所があります。　　全て入力し取込を行ってください")
+                            function.txt_box_val_del(mes, 5000)
+                            return
+                if len(check_l) != len(set(check_l)):
+                    mes.delete(0, tk.END)
+                    mes.insert(0, "注文番号に重複が見受けられます。　重複が無いように修正してください")
+                    function.txt_box_val_del(mes, 5000)
+                    return
+                df_file = df_file.applymap(lambda x: x.strip() if isinstance(x, str) else x)
+                col_l_ins = ['order_number', 'mtrl_code', 'parts_no', 'mtrl_standard', 'thickness', 'width',
+                             'length', 'delivery_date_claim', 'sheets_quantity_claim', 'weight_quantity_claim',
+                             'claim_price_claim', 'claim_money', 'site', 'process_year', 'delivery_number',
+                             'item_no', 'supplier_code', 'supplier_name', 'location_code', 'location_name',
+                             'voucher_number', 'delivery_date_hst', 'sheets_quantity_hst', 'weight_quantity_hst',
+                             'claim_price_hst', 'claim_check', 'processor', 'processing_date']
+                df = pd.DataFrame(columns=col_l_ins)
+                df['order_number'] = df_file['注文番号']
+                df['mtrl_code'] = df_file['材料コード']
+                df['parts_no'] = df_file['部品番号']
+                df['mtrl_standard'] = df_file['材質']
+                df['thickness'] = df_file['板厚'].astype("str")
+                df['width'] = df_file['巾'].astype("str")
+                df['length'] = df_file['長さ'].astype("str")
+                df['delivery_date_claim'] = pd.to_datetime(df_file['納品日_請求']).dt.date
+                df['sheets_quantity_claim'] = df_file['納品枚数_請求'].astype("int")
+                df['weight_quantity_claim'] = df_file['納品重量_請求'].astype('float')
+                df['claim_price_claim'] = df_file['請求単価_請求'].astype('float')
+                df['claim_money'] = df_file['請求金額'].astype("int")
+                df['supplier_code'] = df_file['仕入先コード']
+                df['location_code'] = df_file['納品場所コード']
+                df['voucher_number'] = df_file['伝票番号']
+                df['site'] = site
+                df['process_year'] = m_year
+                df['claim_check'] = "未確認"
+                df['processor'] = name
+                df['processing_date'] = dt
+                del df_file
+                # 明細不足情報追記
+                for r in df_mtrl_info.itertuples():
+                    ans = df[(df['mtrl_code'] == r.material_code)]
+                    if not ans.empty:
+                        df.loc[(df['supplier_code'] == r.trading_company), 'supplier_name'] = r.trading_company_name
+                for r in df_info.itertuples():
+                    ans = df[(df['mtrl_code'] == r.mtrl_code)]
+                    if not ans.empty:
+                        df.loc[(df['mtrl_code'] == r.mtrl_code), 'claim_price_hst'] = r.new_material_price
+                del df_mtrl_info
+                # 実績突合_外注
+                for r in df_acc.itertuples():
+                    ans = df[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date)]
+                    if not ans.empty:
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date), 'delivery_date_hst'] = r.receipt_date
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date), 'sheets_quantity_hst'] = r.quantity_2
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date), 'weight_quantity_hst'] = r.quantity_1
+                df = df.fillna("")
+                df['weight_quantity_claim'] = df['weight_quantity_claim'].replace("", 0)
+                df['weight_quantity_hst'] = df['weight_quantity_hst'].replace("", 0)
+                for r in df.itertuples():
+                    if float(r.weight_quantity_claim) != 0:
+                        if float(r.weight_quantity_claim) == float(r.weight_quantity_hst):
+                            if r.delivery_date_claim == r.delivery_date_hst:
+                                df.loc[(df['voucher_number'] == r.voucher_number), 'claim_check'] = "確認済"
+                                df.loc[(df['voucher_number'] == r.voucher_number), 'processor'] = "SYSTEM"
+                df_sum = df.groupby(['mtrl_code', 'delivery_date_claim'])[["sheets_quantity_claim", "weight_quantity_claim"]].sum().reset_index()
+                for r in df_acc.itertuples():
+                    for row in df_sum.itertuples():
+                        if r.receipt_date == row.delivery_date_claim and r.material_code == row.mtrl_code:
+                            if r.quantity_1 == row.weight_quantity_claim:
+                                df.loc[(df['mtrl_code'] == row.mtrl_code) & (df['delivery_date_claim'] == row.delivery_date_claim), 'claim_check'] = "確認済"
+                                df.loc[(df['mtrl_code'] == row.mtrl_code) & (df['delivery_date_claim'] == row.delivery_date_claim), 'processor'] = "SYSTEM"
+                                break
+                del df_acc
+                del df_sum
+                # 請求突合_SYSTEM
+                df_order = df_order.fillna("")
+                df_order = df_order[(df_order['order_id'].str.startswith('alm'))]
+                df_order.loc[(df_order['deadline_change'] != ""), 'deadline'] = df_order['deadline_change']
+                df_order.loc[(df_order['delivery_date'] != ""), 'deadline'] = df_order['delivery_date']
+                df_order.loc[(df_order['quantity_change'] != ""), 'quantity'] = df_order['quantity_change']
+                df_order.loc[(df_order['quantity_achievements'] != ""), 'quantity'] = df_order['quantity_achievements']
+                for i, r in enumerate(df_order.itertuples()):
+                    if str(r.quantity_achievements) != "":
+                        df.loc[(df['order_number'] == r.order_no), 'delivery_date_hst'] = r.deadline
+                        if r.unit == "枚" or r.unit == "本":
+                            df.loc[(df['order_number'] == r.order_no), 'sheets_quantity_hst'] = r.quantity_achievements
+                        elif r.unit == "kg":
+                            df.loc[(df['order_number'] == r.order_no), 'weight_quantity_claim'] = r.quantity_achievements
+                    elif str(r.quantity_change) != "":
+                        df.loc[(df['order_number'] == r.order_no), 'delivery_date_hst'] = r.deadline
+                        if r.unit == "枚" or r.unit == "本":
+                            df.loc[(df['order_number'] == r.order_no), 'sheets_quantity_hst'] = r.quantity_change
+                        elif r.unit == "kg":
+                            df.loc[(df['order_number'] == r.order_no), 'weight_quantity_claim'] = r.quantity_change
+                    else:
+                        df.loc[(df['order_number'] == r.order_no), 'delivery_date_hst'] = r.deadline
+                        if r.unit == "枚" or r.unit == "本":
+                            df.loc[(df['order_number'] == r.order_no), 'sheets_quantity_hst'] = r.quantity
+                        elif r.unit == "kg":
+                            df.loc[(df['order_number'] == r.order_no), 'weight_quantity_claim'] = r.quantity
+                for r in df.itertuples():
+                    if isinstance(r.sheets_quantity_claim, float):
+                        if isinstance(r.sheets_quantity_hst, float):
+                            if float(r.sheets_quantity_claim) == float(r.sheets_quantity_hst):
+                                df.loc[(df['order_number'] == r.order_number), 'claim_check'] = "確認済"
+                                df.loc[(df['order_number'] == r.order_number), 'processor'] = "SYSTEM"
+                # 納品番号付与
+                no = "OTH000001"
+                df = df.reset_index(drop=True)
+                for i, r in enumerate(df.itertuples()):
+                    if i == 0:
+                        df.at[i, 'delivery_number'] = no
+                    elif 1 <= i <= 8:
+                        count = no[3:9]
+                        no = "OTH00000" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 9 or i <= 98:
+                        count = no[3:9]
+                        no = "OTH0000" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 99 or i <= 998:
+                        count = no[3:9]
+                        no = "OTH000" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 999 or i <= 9998:
+                        count = no[3:9]
+                        no = "OTH00" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 9999 or i <= 99998:
+                        count = no[3:9]
+                        no = "OTH0" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    else:
+                        count = no[3:9]
+                        no = "OTH" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                df = seq_no(df)
+                tbl_ins(df, df_info, col_l_ins)
+                subject = "その他"
+            elif site == "12:マツダスチール":
+                mes.delete(0, tk.END)
+                mes.insert(0, "マツダスチールの取込は毎日20:00に自動で行われます")
+                return
+            elif site == "5:ユニプレス":
+                col_l_hou = 'MTRL_CD, ACPT_DT, ACPT_RSLT_QTY,ACPT_RSLT_WGT'
+                col_l_asa = 'MTRL_CD, ACPT_DT, ACPT_RSLT_QTY,ACPT_RSLT_WGT'
+                df_hou = function.df_read_sql_con(table_name_prs_hou, col_l_hou, "prs_h")  # 防府、受け入れ実績
+                df_asa = function.df_read_sql_con(table_name_prs_asa, col_l_asa, "prs_a")  # 浅原、受け入れ実績
+                col_l_ins = ['order_number', 'mtrl_code', 'parts_no', 'mtrl_standard', 'thickness', 'width',
+                             'length', 'delivery_date_claim', 'sheets_quantity_claim', 'weight_quantity_claim',
+                             'claim_price_claim', 'claim_money', 'site', 'process_year', 'delivery_number',
+                             'item_no', 'supplier_code', 'supplier_name', 'location_code', 'location_name',
+                             'voucher_number', 'delivery_date_hst', 'sheets_quantity_hst', 'weight_quantity_hst',
+                             'claim_price_hst', 'claim_check', 'processor', 'processing_date']
+                df_asa = df_asa[(df_asa['mtrl_cd'].str.startswith("U")) & (df_asa['acpt_dt'].str.startswith(m_year))]
+                df_hou = df_hou[(df_hou['mtrl_cd'].str.startswith("U")) & (df_hou['acpt_dt'].str.startswith(m_year))]
+                if df_asa.empty and df_hou.empty:
+                    mes.delete(0, tk.END)
+                    mes.insert(0, "対象年月での要求実績がありません")
+                    function.txt_box_val_del(mes, 5000)
+                    return
+                df = pd.DataFrame(columns=col_l_ins)
+                df['mtrl_code'] = df_asa['mtrl_cd'].str.replace(' ', '')
+                df['delivery_date_hst'] = df_asa['acpt_dt'].str[:8]
+                df['sheets_quantity_hst'] = df_asa['acpt_rslt_qty'].astype("int")
+                df['weight_quantity_hst'] = df_asa['acpt_rslt_wgt'].astype("float")
+                df_dammy = pd.DataFrame(columns=col_l_ins)
+                df_dammy['mtrl_code'] = df_hou['mtrl_cd'].str.replace(' ', '')
+                df_dammy['delivery_date_hst'] = df_hou['acpt_dt'].str[:8]
+                df_dammy['sheets_quantity_hst'] = df_hou['acpt_rslt_qty'].astype("int")
+                df_dammy['weight_quantity_hst'] = df_hou['acpt_rslt_wgt'].astype("float")
+                df = pd.concat([df, df_dammy], ignore_index=True)
+                del df_asa
+                del df_hou
+                del df_dammy
+                df['delivery_date_hst'] = pd.to_datetime(df['delivery_date_hst'], format='%Y%m%d').dt.date
+                df['site'] = site
+                df['process_year'] = m_year
+                df['claim_check'] = "未確認"
+                df['processor'] = name
+                df['processing_date'] = dt
+                # 材料情報追記
+                df['supplier_code'] = "7525"
+                df['supplier_name'] = "ユニプレス九州"
+                for r in df_mtrl_info.itertuples():
+                    ans = df[(df['mtrl_code'] == r.material_code)]
+                    if not ans.empty:
+                        df.loc[(df['mtrl_code'] == r.material_code), 'location_name'] = r.delivery_destination
+                        df.loc[(df['mtrl_code'] == r.material_code), 'parts_no'] = r.parts_no
+                        df.loc[(df['mtrl_code'] == r.material_code), 'mtrl_standard'] = r.standard
+                        df.loc[(df['mtrl_code'] == r.material_code), 'thickness'] = str(r.thickness)
+                        df.loc[(df['mtrl_code'] == r.material_code), 'width'] = str(r.width)
+                        df.loc[(df['mtrl_code'] == r.material_code), 'length'] = str(r.length)
+                for r in df_info.itertuples():
+                    ans = df[(df['mtrl_code'] == r.mtrl_code)]
+                    if not ans.empty:
+                        df.loc[(df['mtrl_code'] == r.mtrl_code), 'claim_price_claim'] = float(r.new_material_price)
+                        df.loc[(df['mtrl_code'] == r.mtrl_code), 'claim_price_hst'] = float(r.new_material_price)
+                        df.loc[(df['mtrl_code'] == r.mtrl_code), 'location_code'] = r.wc
+                del df_mtrl_info
+                # 納品番号付与
+                no = "UK001"
+                df = df.reset_index(drop=True)
+                for i, r in enumerate(df.itertuples()):
+                    if i == 0:
+                        df.at[i, 'delivery_number'] = no
+                    elif 1 <= i <= 8:
+                        count = no[2:5]
+                        no = "UK00" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 9 or i <= 98:
+                        count = no[2:5]
+                        no = "UK0" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 99:
+                        count = no[2:5]
+                        no = "UK" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    else:
+                        df.at[i, 'delivery_number'] = None
+                # 実績突合
+                df_order = df_order.fillna("")
+                df_order = df_order[(df_order['order_id'].str.startswith('yuni'))]
+                df_order.loc[(df_order['deadline_change'] != ""), 'deadline'] = df_order['deadline_change']
+                df_order.loc[(df_order['delivery_date'] != ""), 'deadline'] = df_order['delivery_date']
+                for i, r in enumerate(df_order.itertuples()):
+                    if str(r.quantity_achievements) != "":
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_hst'] == r.deadline), 'weight_quantity_claim'] = float(r.quantity_achievements)
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_hst'] == r.deadline), 'delivery_date_claim'] = r.deadline
+                    elif str(r.quantity_change) != "":
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_hst'] == r.deadline), 'weight_quantity_claim'] = float(r.quantity_change)
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_hst'] == r.deadline), 'delivery_date_claim'] = r.deadline
+                    else:
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_hst'] == r.deadline), 'weight_quantity_claim'] = r.quantity
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_hst'] == r.deadline), 'delivery_date_claim'] = r.deadline
+                df['claim_money'] = df['weight_quantity_claim'] * df['claim_price_claim']
+                df['claim_money'] = df['claim_money'].fillna(0)
+                df['claim_money'] = df['claim_money'].map(dec_0)
+                for r in df.itertuples():
+                    if float(r.weight_quantity_claim) == float(r.weight_quantity_hst):
+                        df.loc[(df['delivery_number'] == r.delivery_number), 'claim_check'] = "確認済"
+                        df.loc[(df['delivery_number'] == r.delivery_number), 'processor'] = "SYSTEM"
+                del df_order
+                df = seq_no(df)
+                tbl_ins(df, df_info, col_l_ins)
+                subject = "ユニプレス九州"
+            elif site == "11:ワイテック":
+                df = function.df_read_csv_con(0, None)
+                if df is None:
+                    mes.delete(0, tk.END)
+                    mes.insert(0, "取込処理をキャンセルしました")
+                    function.txt_box_val_del(mes, 5000)
+                    return
+                col_l_ins = ['parts_no', 'delivery_date_claim', 'voucher_number', 'weight_quantity_claim',
+                             'claim_price_claim', 'claim_money', 'sheets_quantity_claim', 'thickness', 'width',
+                             'length']
+                if int(df.shape[1]) != len(col_l_ins):
+                    mes.delete(0, tk.END)
+                    mes.insert(0, "取込データの列数が取込先（DB）と一致しません")
+                    function.txt_box_val_del(mes, 5000)
+                    return
+                df.columns = col_l_ins
+                for r in df.itertuples():
+                    for c in col_l_ins:
+                        if getattr(r, c) == "":
+                            mes.delete(0, tk.END)
+                            mes.insert(0, "取込データ内に空白箇所があります。　　全て入力し取込を行ってください")
+                            function.txt_box_val_del(mes, 5000)
+                            return
+                df = df.applymap(lambda x: x.strip() if isinstance(x, str) else x)
+                col_plus = ['item_no', 'process_year', 'order_number', 'mtrl_code', 'mtrl_standard', 'supplier_code',
+                            'supplier_name', 'location_code', 'location_name', 'delivery_date_hst',
+                            'sheets_quantity_hst', 'weight_quantity_hst', 'claim_price_hst', 'claim_check',
+                            'processor', 'processing_date', 'site', 'delivery_number']
+                col_l_ins = col_l_ins + col_plus
+                for col in col_plus:
+                    df[col] = ""
+                # 明細不足情報付与
+                df.loc[(df['parts_no'] == "YY1831-0001"), 'parts_no'] = "57412-240B"
+                df['delivery_date_claim'] = pd.to_datetime(df['delivery_date_claim'], format='%Y%m%d').dt.date
+                df['process_year'] = m_year
+                df['supplier_code'] = "1280"
+                df['supplier_name'] = "ワイテック"
+                df['claim_check'] = "未確認"
+                df['site'] = site
+                df['processor'] = name
+                df['processing_date'] = dt
+                df_mtrl_info.loc[(df_mtrl_info['parts_no'] == "YY1831-0002"), 'parts_no'] = "57412-240B"
+                df_mtrl_info.loc[(df_mtrl_info['parts_no'] == "YY1831-0001"), 'parts_no'] = "57412-240B"
+                for r in df_mtrl_info.itertuples():
+                    ans = df[(df['parts_no'] == r.parts_no)]
+                    if not ans.empty:
+                        df.loc[(df['parts_no'] == r.parts_no), 'mtrl_code'] = r.material_code
+                        df.loc[(df['parts_no'] == r.parts_no), 'mtrl_standard'] = r.standard
+                        df.loc[(df['parts_no'] == r.parts_no), 'thickness'] = r.thickness
+                        df.loc[(df['parts_no'] == r.parts_no), 'width'] = r.width
+                        df.loc[(df['parts_no'] == r.parts_no), 'length'] = r.length
+                        df.loc[(df['parts_no'] == r.parts_no), 'location_name'] = r.delivery_destination
+                for r in df_info.itertuples():
+                    ans = df[(df['mtrl_code'] == r.mtrl_code)]
+                    if not ans.empty:
+                        df.loc[(df['mtrl_code'] == r.mtrl_code), 'claim_price_hst'] = r.new_material_price
+                        df.loc[(df['mtrl_code'] == r.mtrl_code), 'location_code'] = r.wc
+                del df_mtrl_info
+                # 納品番号付与
+                no = "TMK001"
+                df = df.reset_index(drop=True)
+                for i, r in enumerate(df.itertuples()):
+                    if i == 0:
+                        df.at[i, 'delivery_number'] = no
+                    elif 1 <= i <= 8:
+                        count = no[3:6]
+                        no = "TMK00" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 9 or i <= 98:
+                        count = no[3:6]
+                        no = "TMK0" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    elif i >= 99:
+                        count = no[3:6]
+                        no = "TMK" + str(int(count) + 1)
+                        df.at[i, 'delivery_number'] = no
+                    else:
+                        df.at[i, 'delivery_number'] = None
+                df = seq_no(df)
+                # 実績突合
+                df_order = df_order.fillna("")
+                df_order.loc[(df_order['deadline_change'] != ""), 'deadline'] = df_order['deadline_change']
+                df_order.loc[(df_order['delivery_date'] != ""), 'deadline'] = df_order['delivery_date']
+                df['unit'] = ""
+                for i, r in enumerate(df_order.itertuples()):
+                    if str(r.quantity_achievements) != "":
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.deadline), 'delivery_date_hst'] = r.deadline
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.deadline), 'order_number'] = r.order_no
+                        if r.unit == "kg":
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.deadline), 'weight_quantity_hst'] = r.quantity_achievements
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.deadline), 'unit'] = "kg"
+                        else:
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.deadline), 'sheets_quantity_hst'] = r.quantity_achievements
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.deadline), 'unit'] = "枚"
+                    elif str(r.quantity_change) != "":
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.deadline), 'delivery_date_hst'] = r.deadline
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.deadline), 'order_number'] = r.order_no
+                        if r.unit == "kg":
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.deadline), 'weight_quantity_hst'] = r.quantity_change
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.deadline), 'unit'] = "kg"
+                        else:
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.deadline), 'sheets_quantity_hst'] = r.quantity_change
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.deadline), 'unit'] = "枚"
+                    else:
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.deadline), 'delivery_date_hst'] = r.deadline
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.deadline), 'order_number'] = r.order_no
+                        if r.unit == "kg":
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.deadline), 'weight_quantity_hst'] = r.quantity
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.deadline), 'unit'] = "kg"
+                        else:
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.deadline), 'sheets_quantity_hst'] = r.quantity
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.deadline), 'unit'] = "枚"
+                del df_order
+                for r in df.itertuples():
+                    if r.unit == "kg":
+                        if float(r.weight_quantity_claim) == float(r.weight_quantity_hst):
+                            df.loc[(df['delivery_number'] == r.delivery_number), 'claim_check'] = "確認済"
+                            df.loc[(df['delivery_number'] == r.delivery_number), 'processor'] = "SYSTEM"
+                    else:
+                        if float(r.sheets_quantity_claim) == float(r.sheets_quantity_hst):
+                            df.loc[(df['delivery_number'] == r.delivery_number), 'claim_check'] = "確認済"
+                            df.loc[(df['delivery_number'] == r.delivery_number), 'processor'] = "SYSTEM"
+                df = df.drop(columns=['unit'], axis=1)
+                tbl_ins(df, df_info, col_l_ins)
+                subject = "ワイテック"
+            else:
+                mes.delete(0, tk.END)
+                mes.insert(0, "システムエラー発生")
+                return
+            mes.delete(0, tk.END)
+            mes.insert(0, f"請求内容取込完了です_{subject}")
+            function.txt_box_val_del(mes, 5000)
+        except Exception as ex:
+            function.error_proc(ex)
+
+    # サイト選択
+    def btn6_click():
+        try:
+            site = tb_l_1[1].get()
+            year = tb_l_1[0].get()
+            df = function.df_read_sql_con(table_name, "", "main")
+            if df is None:
+                tree.delete(*tree.get_children())
+                return
+            text_d = {'site': site, 'process_year': year}
+            if site == "2:伊藤忠丸紅鉄鋼" or site == "6:ユニプレス_カヤ" or site == "7:ユニプレス_井口" or site == "8:ユニプレス_サンテック":
+                df = function.df_search(df, text_d, None, None, None, None)
+            elif site == "3:住商メタルワン鋼管" or site == "4:メタルワン西日本" or site == "9:マツダ" or site == "10:サンキン":
+                df = function.df_search(df, text_d, None, None, None, None)
+            elif site == "99:その他" or site == "12:マツダスチール" or site == "11:ワイテック" or site == "5:ユニプレス":
+                df = function.df_search(df, text_d, None, None, None, None)
+            elif site == "1:ALL":
+                pass
+            else:
+                ck_5.deselect()
+                mes.delete(0, tk.END)
+                mes.insert(0, "存在しないサイト、または空白では一覧は表示されません")
+                function.txt_box_val_del(mes, 5000)
+                return
+            df = df[col_l].copy()
+            df['sheets_quantity_claim'] = df['sheets_quantity_claim'].fillna(0).astype('float').astype('int').astype('str')
+            df['weight_quantity_claim'] = df['weight_quantity_claim'].fillna(0).astype('float').astype('str')
+            df['sheets_quantity_hst'] = df['sheets_quantity_hst'].fillna(0).astype('float').astype('int').astype('str')
+            df['weight_quantity_hst'] = df['weight_quantity_hst'].fillna(0).astype('float').astype('str')
+            df['claim_price_claim'] = df['claim_price_claim'].fillna(0).astype('float').astype('str')
+            df['claim_price_hst'] = df['claim_price_hst'].fillna(0).astype('float').astype('str')
+            df = df.fillna("").sort_values('item_no', ascending=True)
+            tree.delete(*tree.get_children())
+            i = 0
+            for r in df.itertuples(index=False):
+                tree.insert("", "end", values=r, tags=(str(i),), iid="I" + str(i))
+                tree.tag_configure(i, background="#FFFFFF")
+                if i & 1:
+                    tree.tag_configure(i, background="#CCFFFF")
+                if float(r.claim_price_claim) != float(r.claim_price_hst):
+                    tree.tag_configure(i, background="#FFF3A4")
+                elif int(float(r.claim_price_claim)) == 0:
+                    tree.tag_configure(i, background="#FFF3A4")
+                elif int(float(r.claim_price_hst)) == 0:
+                    tree.tag_configure(i, background="#FFF3A4")
+                if str(r.claim_check) == "未確認":
+                    tree.tag_configure(i, background="#FFA5E1")
+                i = i + 1
+            ck_5.deselect()
+        except Exception as ex:
+            function.error_proc(ex)
+
+    # 突合確認完了
+    def btn7_click():
+        try:
+            mes.delete(0, tk.END)
+            mes.insert(0, "確認登録処理中です")
+            item = tree.focus()
+            if item == "":
+                mes.delete(0, tk.END)
+                mes.insert(0, "項目が選択されていません")
+                function.txt_box_val_del(mes, 5000)
+                return
+            values = tree.item(item, "values")
+            values = list(values)
+            val = values[0]
+            login_name, name, dt = function.user_data_get()
+            text_l = []
+            if bln_5.get():
+                text_l.append("確認済")
+            else:
+                text_l.append("未確認")
+            text_l.append(login_name)
+            text_l.append(dt)
+            col_l_up = ['claim_check', 'processor', 'processing_date']
+            col_l_int = []
+            col_l_float = []
+            col_l_date = []
+            col_l_where = {"item_no": 1}
+            val_l_where = [val]
+            function.tb_sql_update(table_name, col_l_up, col_l_int, col_l_float, col_l_date, col_l_where,
+                                   val_l_where, text_l)
+            btn6_click()
+            mes.delete(0, tk.END)
+            mes.insert(0, "確認登録処理完了です")
+            function.txt_box_val_del(mes, 5000)
+        except Exception as ex:
+            function.error_proc(ex)
+
+    # 出力データ確認
+    def btn9_click():
+
+        # 出力データ修正
+        def btn91_click(ev):
+
+            # 修正登録
+            def fix_start(fixes_text_l):
+                try:
+                    mes_kics.delete(0, tk.END)
+                    mes_kics.insert(0, "修正処理中です_出力データ")
+                    text_l = []
+                    for r in fixes_text_l:
+                        text_l.append(r.get())
+                    for _ in range(2):
+                        del text_l[0]
+                    item = tree_kics.focus()
+                    values = tree_kics.item(item, "values")
+                    values = list(values)
+                    col_l_up = ["supplier_code", "delivery_number", "material_code", "thickness",
+                                "width", "length", "parts_no", "parts_no_colour", "parts_no_procedure",
+                                "receipt_date", "adjustment_money", "warehousing_number", "warehousing_weight",
+                                "ws", "billing_address", "payment_destination", "destination_ms",
+                                "new_material_price", "provision_division", "shipping_price", "coil_no",
+                                "order_no_1", "construction_no_klx", "registration_date_1", "mill_symbol",
+                                "order_no_2", "remarks"]
+                    col_l_int = ['warehousing_number']
+                    col_l_float = ['warehousing_weight', 'adjustment_money', 'new_material_price', 'shipping_price']
+                    col_l_date = []
+                    col_l_where = {"item_no": 1, "process_year": 2}
+                    val_l_where = [values[0], values[1]]
+                    function.tb_sql_update(table_name_kics, col_l_up, col_l_int, col_l_float, col_l_date,
+                                           col_l_where, val_l_where, text_l)
+                    df = function.df_read_sql_con(table_name, "", "main")
+                    df_kics = function.df_read_sql_con(table_name_kics, "", "main")
+                    df_kics['site'] = ""
+                    df_kics['process_year'] = ""
+                    for i, r in enumerate(df.itertuples()):
+                        ans = df_kics[(df_kics['item_no'] == r.item_no)]
+                        if not ans.empty:
+                            df_kics.loc[df_kics['item_no'] == r.item_no, 'site'] = str(r.site)
+                            df_kics.loc[df_kics['item_no'] == r.item_no, 'process_year'] = str(r.process_year)
+                    site = tb_l_1[1].get()
+                    year = tb_l_1[0].get()
+                    text_d = {'site': site, 'process_year': year}
+                    if site == "2:伊藤忠丸紅鉄鋼" or site == "6:ユニプレス_カヤ" or site == "7:ユニプレス_井口" or site == "8:ユニプレス_サンテック":
+                        df_kics = function.df_search(df_kics, text_d, None, None, None, None)
+                    elif site == "3:住商メタルワン鋼管" or site == "4:メタルワン西日本" or site == "9:マツダ" or site == "10:サンキン":
+                        df_kics = function.df_search(df_kics, text_d, None, None, None, None)
+                    elif site == "99:その他" or site == "12:マツダスチール" or site == "11:ワイテック" or site == "5:ユニプレス":
+                        df_kics = function.df_search(df_kics, text_d, None, None, None, None)
+                    elif site == "1:ALL":
+                        pass
+                    df_kics = df_kics.fillna("").sort_values('item_no', ascending=True)
+                    function.tk_tree_display(tree_kics, df_kics, None)
+                    if saved_selection:
+                        tree_kics.selection_add(saved_selection)
+                        tree_kics.focus(saved_selection)
+                        tree_kics.selection_set(saved_selection)
+                    mes_kics.delete(0, tk.END)
+                    mes_kics.insert(0, "修正処理が完了しました_出力データ")
+                    function.txt_box_val_del(mes_kics, 2000)
+                except Exception as ex:
+                    function.error_proc(ex)
+
+            global saved_selection
+            saved_selection = tree_kics.selection()
+            first_val_del = 0
+            list_global = False
+            win_global = False
+            btn_name_l = ["修正"]
+            btn_l = [fix_start]
+            time_text_no_l = []
+            function.fixes_win(window, title, tree_kics, first_val_del, list_global, win_global, l_tree_kics, btn_name_l,
+                               btn_l, time_text_no_l)
+
+        kics_win, kics_frm = function.sub_win_generate_main(window, title, __file__)
+        df = function.df_read_sql_con(table_name, "", "main")
+        df_kics = function.df_read_sql_con(table_name_kics, "", "main")
+        if df_kics is not None:
+            df_kics['site'] = ""
+            df_kics['process_year'] = ""
+            for i, r in enumerate(df.itertuples()):
+                ans = df_kics[(df_kics['item_no'] == r.item_no)]
+                if not ans.empty:
+                    df_kics.loc[df_kics['item_no'] == r.item_no, 'site'] = str(r.site)
+                    df_kics.loc[df_kics['item_no'] == r.item_no, 'process_year'] = str(r.process_year)
+            site = tb_l_1[1].get()
+            year = tb_l_1[0].get()
+            text_d = {'site': site, 'process_year': year}
+            if site == "2:伊藤忠丸紅鉄鋼" or site == "6:ユニプレス_カヤ" or site == "7:ユニプレス_井口" or site == "8:ユニプレス_サンテック":
+                df_kics = function.df_search(df_kics, text_d, None, None, None, None)
+            elif site == "3:住商メタルワン鋼管" or site == "4:メタルワン西日本" or site == "9:マツダ" or site == "10:サンキン":
+                df_kics = function.df_search(df_kics, text_d, None, None, None, None)
+            elif site == "99:その他" or site == "12:マツダスチール" or site == "11:ワイテック" or site == "5:ユニプレス":
+                df_kics = function.df_search(df_kics, text_d, None, None, None, None)
+            elif site == "1:ALL":
+                pass
+            df_kics = df_kics[col_l_kics].copy()
+            df_kics = df_kics.fillna("").sort_values('item_no', ascending=True)
+        tree_kics = function.tk_tree(kics_frm, l_tree_kics, 10, 10, 630, 1330, df_kics, "D", btn91_click)
+        mes_kics = ttk.Entry(sub_frm, font=("", 15))
+        mes_kics.place(x=20, y=650, width=1300, height=30, anchor=tk.NW)
+
+    # 選択確認済
+    def btn10_click():
+        try:
+            txt = "選択されている内容を一括確認済にしますが、よろしいですか？"
+            Answer1 = messagebox.askyesno("確認", txt)
+            if Answer1 is False:
+                mes.delete(0, tk.END)
+                mes.insert(0, "処理キャンセルしました")
+                function.txt_box_val_del(mes, 5000)
+                return
+            mes.delete(0, tk.END)
+            mes.insert(0, "一括確認処理中です")
+            login_name, name, dt = function.user_data_get()
+            col_l_up = ["claim_check", "processor", "processing_date"]
+            col_l_int = []
+            col_l_float = []
+            col_l_date = []
+            col_l_where = {"item_no": 1}
+            text_l = ["確認済", login_name, dt]
+            selected_items = tree.selection()
+            for item in selected_items:
+                values = tree.item(item, "values")
+                val_l_where = [list(values)[0]]
+                function.tb_sql_update(table_name, col_l_up, col_l_int, col_l_float, col_l_date, col_l_where,
+                                       val_l_where, text_l)
+            btn6_click()
+            mes.delete(0, tk.END)
+            mes.insert(0, "一括確認処理完了です")
+            function.txt_box_val_del(mes, 5000)
+        except Exception as ex:
+            function.error_proc(ex)
+
+    # 取込みフォーマット出力
+    def btn11_click():
+        try:
+            mes.delete(0, tk.END)
+            mes.insert(0, "取込用CSVファイルの出力処理中です")
+            site = cb_2.get()
+            if site == "11:ワイテック":
+                col_l_out = ["品番", "仕入日", "伝票番号", "支給数", "材料単価", "持出金額", "枚数", "厚さ", "巾", "長さ"]
+                df = pd.DataFrame(columns=col_l_out)
+                function.csv_output(df, col_l_out, "請求突合取込データ_ワイテック")
+            elif site == "4:メタルワン西日本":
+                col_l_out = ["伝票番号", "行番", "受渡年月日", "品目名称", "数量", "重量（KG）", "単価", "税抜額", "消費税",
+                             "金額計"]
+                df = pd.DataFrame(columns=col_l_out)
+                function.csv_output(df, col_l_out, "請求突合取込データ_メタルワン西日本")
+            elif site == "3:住商メタルワン鋼管":
+                col_l_out = ["売上日", "売上伝票番号", "得意先コード", "得意先名", "商品名", "寸法", "長さ", "売上数量",
+                             "売上重量", "売上単価", "売上金額"]
+                df = pd.DataFrame(columns=col_l_out)
+                function.csv_output(df, col_l_out, "請求突合取込データ_住商メタルワン鋼管")
+            elif site == "2:伊藤忠丸紅鉄鋼":
+                col_l_out = ["注文番号", "工事No", "部品番号", "材料CD", "材質", "サイズ_板厚", "サイズ_巾", "サイズ_長さ",
+                             "数量", "入庫日", "納品場所", "入庫重量", "単価", "金額"]
+                df = pd.DataFrame(columns=col_l_out)
+                function.csv_output(df, col_l_out, "請求突合取込データ_伊藤忠丸紅鉄鋼")
+            else:
+                col_l_out = ["注文番号", "材料コード", "部品番号", "材質", "板厚", "巾", "長さ", "納品日_請求",
+                             "納品枚数_請求", "納品重量_請求", "請求単価_請求", "請求金額", "仕入先コード",
+                             "納品場所コード", "伝票番号"]
+                df = pd.DataFrame(columns=col_l_out)
+                function.csv_output(df, col_l_out, "請求突合取込データ")
+            mes.delete(0, tk.END)
+            mes.insert(0, "取込用CSVファイルの出力を完了しました")
+            function.txt_box_val_del(mes, 5000)
+        except Exception as ex:
+            function.error_proc(ex)
+
+    # 再突合処理
+    def btn12_click():
+        try:
+            year = tb_l_1[0].get()
+            site = tb_l_1[1].get()
+            site_l = ["1:ALL", "2:伊藤忠丸紅鉄鋼", "3:住商メタルワン鋼管", "4:メタルワン西日本", "5:ユニプレス",
+                      "6:ユニプレス_カヤ", "7:ユニプレス_井口", "8:ユニプレス_サンテック", "9:マツダ", "10:サンキン",
+                      "11:ワイテック", "12:マツダスチール", "99:その他"]
+            if site in site_l:
+                df = function.df_read_sql_con(table_name, "", "main")
+                if df is None:
+                    ck_5.deselect()
+                    mes.delete(0, tk.END)
+                    mes.insert(0, "処理を行うデータがありません")
+                    function.txt_box_val_del(mes, 5000)
+                    return
+                if site != "1:ALL":
+                    text_d = {'site': site, 'process_year': year}
+                    df = function.df_search(df, text_d, None, None, None, None)
+            else:
+                ck_5.deselect()
+                mes.delete(0, tk.END)
+                mes.insert(0, "メーカーが選択されていない、若しくは処理できないメーカーです")
+                function.txt_box_val_del(mes, 5000)
+                return
+            #df = df[col_l].copy()
+            user_id, name, dt = function.user_data_get()
+            dec_0 = lambda x: float(Decimal(x).quantize(Decimal('0'), rounding=ROUND_HALF_UP))
+            dec_2 = lambda x: int(Decimal(str(x)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+            col_l_mtrl_info = 'material_code, parts_no, standard, thickness, width, length, trading_company, trading_company_name, delivery_destination'
+            col_l_info = 'mtrl_code, pipe_code, parts_no, thickness, length, billing_address, new_material_price'
+            col_l_order = 'order_id, order_no, material_code, quantity, quantity_change, quantity_achievements, deadline, deadline_change, delivery_date'
+            col_l_acc = 'material_code, size, receipt_date, quantity_1, quantity_2, unit_2'
+            df_mtrl_info = function.df_read_sql_con(table_name_mtrl_info, col_l_mtrl_info, "main")  # 基礎情報
+            df_info = function.df_read_sql_con(table_name_info, col_l_info, "main")  # kics用情報
+            df_order = function.df_read_sql_con(table_name_order_hst, col_l_order, "main")
+            ans = calendar.monthrange(int(year[0:4]), int(year[4:6]))[1]
+            year_s = datetime.datetime.strptime(str(year[0:4]) + str(year[4:6]) + "01", "%Y%m%d").date()
+            year_e = datetime.datetime.strptime(str(year[0:4]) + str(year[4:6]) + str(ans), "%Y%m%d").date()
+            df_order['deadline'] = pd.to_datetime(df_order['deadline']).dt.date
+            df_order = df_order[(df_order['deadline'] >= year_s) & (df_order['deadline'] <= year_e)]
+            df_acc = function.df_read_sql_con(table_name_out_acc, col_l_acc, "main")
+            df_acc = df_acc[(df_acc['receipt_date'] >= year_s) & (df_acc['receipt_date'] <= year_e)]
+            if site == "1:ALL" or site == "2:伊藤忠丸紅鉄鋼":
+                df_ans = df[(df['site'] == "2:伊藤忠丸紅鉄鋼")]
+                if not df_ans.empty:
+                    df_ans['supplier_code'] = "1202"
+                    df_ans['supplier_name'] = "伊藤忠丸紅鉄鋼"
+                    for r in df_ans.itertuples():
+                        df.loc[(df['item_no'] == r.item_no), 'supplier_code'] = r.supplier_code
+                        df.loc[(df['item_no'] == r.item_no), 'supplier_name'] = r.supplier_name
+                    for r in df_mtrl_info.itertuples():
+                        ans = df_ans[(df_ans['mtrl_code'] == r.material_code)]
+                        if not ans.empty:
+                            df.loc[(df['mtrl_code'] == r.material_code), 'supplier_code'] = r.trading_company
+                            df.loc[(df['mtrl_code'] == r.material_code), 'supplier_name'] = r.trading_company_name
+                            df.loc[(df['mtrl_code'] == r.material_code), 'location_name'] = r.delivery_destination
+                    for r in df_info.itertuples():
+                        ans = df[(df['mtrl_code'] == r.mtrl_code)]
+                        if not ans.empty:
+                            df.loc[(df['mtrl_code'] == r.mtrl_code), 'claim_price_hst'] = r.new_material_price
+                    # 実績突合
+                    df_order_ans = df_order.fillna("")
+                    df_order_ans = df_order_ans[(df_order['order_id'].str.startswith('alm'))]
+                    df_order_ans.loc[(df_order_ans['deadline_change'] != ""), 'deadline'] = df_order_ans['deadline_change']
+                    df_order_ans.loc[(df_order_ans['delivery_date'] != ""), 'deadline'] = df_order_ans['delivery_date']
+                    for i, r in enumerate(df_order_ans.itertuples()):
+                        if str(r.quantity_achievements) != "":
+                            df.loc[(df['order_number'] == r.order_no), 'sheets_quantity_hst'] = r.quantity_achievements
+                            df.loc[(df['order_number'] == r.order_no), 'delivery_date_hst'] = r.deadline
+                        elif str(r.quantity_change) != "":
+                            df.loc[(df['order_number'] == r.order_no), 'sheets_quantity_hst'] = r.quantity_change
+                            df.loc[(df['order_number'] == r.order_no), 'delivery_date_hst'] = r.deadline
+                        else:
+                            df.loc[(df['order_number'] == r.order_no), 'sheets_quantity_hst'] = r.quantity
+                            df.loc[(df['order_number'] == r.order_no), 'delivery_date_hst'] = r.deadline
+                    df_ans['sheets_quantity_hst'] = df_ans['sheets_quantity_hst'].fillna(0)
+                    for r in df_ans.itertuples():
+                        if float(r.sheets_quantity_hst) != 0:
+                            if float(r.sheets_quantity_claim) == float(r.sheets_quantity_hst):
+                                df.loc[(df['order_number'] == r.order_number), 'claim_check'] = "確認済"
+                                df.loc[(df['order_number'] == r.order_number), 'processor'] = "SYSTEM"
+                                df.loc[(df['order_number'] == r.order_number), 'processing_date'] = dt
+                            else:
+                                df.loc[(df['order_number'] == r.order_number), 'claim_check'] = "未確認"
+                        else:
+                            df.loc[(df['order_number'] == r.order_number), 'claim_check'] = "未確認"
+                    del df_ans
+                    del df_order_ans
+            if site == "1:ALL" or site == "3:住商メタルワン鋼管":
+                df_ans = df[(df['site'] == "3:住商メタルワン鋼管")]
+                if not df_ans.empty:
+                    df_ans['supplier_code'] = "3309"
+                    df_ans['supplier_name'] = "住商メタルワン鋼管"
+                    for r in df_ans.itertuples():
+                        df.loc[(df['item_no'] == r.item_no), 'supplier_code'] = r.supplier_code
+                        df.loc[(df['item_no'] == r.item_no), 'supplier_name'] = r.supplier_name
+                    # 材料コード割当
+                    df_ans['thickness'] = df_ans['thickness'].apply(lambda x: str(float(x)) if pd.notnull(x) and x != '' else x)
+                    df_ans['length'] = df_ans['length'].apply(lambda x: str(float(x)) if pd.notnull(x) and x != '' else x)
+                    for r in df_ans.itertuples():
+                        df.loc[(df['delivery_number'] == r.delivery_number), 'thickness'] = r.thickness
+                        df.loc[(df['delivery_number'] == r.delivery_number), 'length'] = r.length
+                    df_info_ans = df_info.copy()
+                    df_info_ans['thickness'] = df_info_ans['thickness'].apply(lambda x: str(float(x)) if pd.notnull(x) and x != '' else x)
+                    df_info_ans['length'] = df_info_ans['length'].apply(lambda x: str(float(x)) if pd.notnull(x) and x != '' else x)
+                    for r in df_ans.itertuples():
+                        df_mst_ans = df_info_ans[(df_info_ans['pipe_code'] == r.mtrl_standard) & (df_info_ans['thickness'] == r.thickness) & (df_info_ans['length'] == r.length)]
+                        for row in df_mst_ans.itertuples():
+                            df.loc[(df['mtrl_standard'] == r.mtrl_standard) & (df['thickness'] == r.thickness) & (df['length'] == r.length), 'mtrl_code'] = row.mtrl_code  # 材料コード
+                            df.loc[(df['mtrl_standard'] == r.mtrl_standard) & (df['thickness'] == r.thickness) & (df['length'] == r.length), 'parts_no'] = row.parts_no  # 部品番号
+                            df.loc[(df['mtrl_standard'] == r.mtrl_standard) & (df['thickness'] == r.thickness) & (df['length'] == r.length), 'claim_price_hst'] = row.new_material_price  # 単価
+                            df.loc[(df['mtrl_standard'] == r.mtrl_standard) & (df['thickness'] == r.thickness) & (df['length'] == r.length), 'location_code'] = row.billing_address  # 払い出し先
+                            break
+                    for r in df_mtrl_info.itertuples():
+                        ans = df_ans[(df_ans['mtrl_code'] == r.material_code)]
+                        if not ans.empty:
+                            df.loc[(df['mtrl_code'] == r.material_code), 'location_name'] = r.delivery_destination
+                    del df_info_ans
+                    del df_mst_ans
+                    del ans
+                    # 実績突合
+                    df_ans['thickness'] = df_ans['thickness'].apply(lambda x: str(float(x)) if pd.notnull(x) and x != '' else x)
+                    df_ans['thickness'] = df_ans['thickness'].str.replace('.0', '', regex=False)
+                    df_ans['width'] = df_ans['width'].apply(lambda x: str(float(x)) if pd.notnull(x) and x != '' else x)
+                    df_ans['width'] = df_ans['width'].str.replace('.0', '', regex=False)
+                    df_ans['length'] = df_ans['length'].apply(lambda x: str(int(float(x))) if pd.notnull(x) and x != '' else x)
+                    df_ans['size'] = df_ans['thickness'] + "*" + df_ans['width'] + "*" + df_ans['length']
+                    df['size'] = ""
+                    for r in df_ans.itertuples():
+                        df.loc[(df['delivery_number'] == r.delivery_number), 'size'] = r.size
+                    for r in df_acc.itertuples():
+                        size = str(r.size).replace("*ｱｴﾝ", "").replace("(3%)", "")
+                        ans = df[(df['size'] == size) & (df['delivery_date_claim'] == r.receipt_date)]
+                        if not ans.empty:
+                            df.loc[(df['size'] == size) & (df['delivery_date_claim'] == r.receipt_date), 'delivery_date_hst'] = r.receipt_date
+                            df.loc[(df['size'] == size) & (df['delivery_date_claim'] == r.receipt_date), 'sheets_quantity_hst'] = r.quantity_2
+                            df.loc[(df['size'] == size) & (df['delivery_date_claim'] == r.receipt_date), 'weight_quantity_hst'] = r.quantity_1
+                    df['weight_quantity_hst'] = df['weight_quantity_hst'].fillna(0)
+                    for r in df_ans.itertuples():
+                        if float(r.weight_quantity_hst) != 0:
+                            if float(r.weight_quantity_claim) == float(r.weight_quantity_hst):
+                                if r.delivery_date_claim == r.delivery_date_hst:
+                                    df.loc[(df['size'] == r.size) & (df['delivery_date_claim'] == r.delivery_date_claim), 'claim_check'] = "確認済"
+                                    df.loc[(df['size'] == r.size) & (df['delivery_date_claim'] == r.delivery_date_claim), 'processor'] = "SYSTEM"
+                                    df.loc[(df['size'] == r.size) & (df['delivery_date_claim'] == r.delivery_date_claim), 'processing_date'] = dt
+                                else:
+                                    df.loc[(df['size'] == r.size) & (df['delivery_date_claim'] == r.delivery_date_claim), 'claim_check'] = "未確認"
+                            else:
+                                df.loc[(df['size'] == r.size) & (df['delivery_date_claim'] == r.delivery_date_claim), 'claim_check'] = "未確認"
+                        else:
+                            df.loc[(df['size'] == r.size) & (df['delivery_date_claim'] == r.delivery_date_claim), 'claim_check'] = "未確認"
+                    df_sum = df_ans.groupby(['mtrl_standard', 'size', 'delivery_date_claim'])[["sheets_quantity_claim", "weight_quantity_claim"]].sum().reset_index()
+                    for r in df_acc.itertuples():
+                        for row in df_sum.itertuples():
+                            if r.receipt_date == row.delivery_date_claim and r.size == row.size:
+                                if float(r.quantity_1) == float(row.weight_quantity_claim):
+                                    df.loc[(df['size'] == row.size) & (df['delivery_date_claim'] == row.delivery_date_claim) & (df['mtrl_standard'] == row.mtrl_standard), 'claim_check'] = "確認済"
+                                    df.loc[(df['size'] == row.size) & (df['delivery_date_claim'] == row.delivery_date_claim) & (df['mtrl_standard'] == row.mtrl_standard), 'processor'] = "SYSTEM"
+                                    df.loc[(df['size'] == row.size) & (df['delivery_date_claim'] == row.delivery_date_claim) & (df['mtrl_standard'] == row.mtrl_standard), 'processing_date'] = dt
+                                    break
+                    del df_ans
+                    del ans
+                    del df_sum
+                    df = df.drop(columns=['size'], axis=1)
+            if site == "1:ALL" or site == "4:メタルワン西日本":
+                df_ans = df[(df['site'] == "4:メタルワン西日本")]
+                if not df_ans.empty:
+                    df_ans['supplier_code'] = "3679"
+                    df_ans['supplier_name'] = "メタルワン西日本"
+                    for r in df_ans.itertuples():
+                        df.loc[(df['item_no'] == r.item_no), 'supplier_code'] = r.supplier_code
+                        df.loc[(df['item_no'] == r.item_no), 'supplier_name'] = r.supplier_name
+                    # 材料コード割当
+                    df_mtrl_info_ans = df_mtrl_info.copy()
+                    df_mtrl_info_ans['standard'] = df_mtrl_info_ans['standard'].str.replace('-H', '', regex=False)
+                    df_mtrl_info_ans['thickness'] = df_mtrl_info_ans['thickness'].fillna("")
+                    df_mtrl_info_ans['thickness'] = df_mtrl_info_ans['thickness'].apply(lambda x: str(float(x)) if pd.notnull(x) and x != '' else x)
+                    df_mtrl_info_ans['width'] = df_mtrl_info_ans['width'].fillna("")
+                    df_mtrl_info_ans['width'] = df_mtrl_info_ans['width'].apply(lambda x: str(int(float(x))) if pd.notnull(x) and x != '' else x)
+                    df_ans['thickness'] = df_ans['thickness'].fillna("")
+                    df_ans['thickness'] = df_ans['thickness'].apply(lambda x: str(float(x)) if pd.notnull(x) and x != '' else x)
+                    df_ans['width'] = df_ans['width'].fillna("")
+                    df_ans['width'] = df_ans['width'].apply(lambda x: str(int(float(x))) if pd.notnull(x) and x != '' else x)
+                    for r in df_ans.itertuples():
+                        df_mst_ans = df_mtrl_info_ans[(df_mtrl_info_ans['standard'] == r.mtrl_standard) & (df_mtrl_info_ans['thickness'] == r.thickness) & (df_mtrl_info_ans['width'] == r.width)]
+                        for row in df_mst_ans.itertuples():
+                            df.loc[(df['mtrl_standard'] == r.mtrl_standard) & (df['thickness'] == r.thickness) & (df['width'] == r.width), 'mtrl_code'] = row.material_code  # 材料コード
+                            df.loc[(df['mtrl_standard'] == r.mtrl_standard) & (df['thickness'] == r.thickness) & (df['width'] == r.width), 'location_name'] = row.delivery_destination  # 納品先
+                    for r in df_info.itertuples():
+                        ans = df_ans[(df_ans['mtrl_code'] == r.mtrl_code)]
+                        if not ans.empty:
+                            df.loc[(df['mtrl_code'] == r.mtrl_code), 'claim_price_hst'] = r.new_material_price
+                            df.loc[(df['mtrl_code'] == r.mtrl_code), 'location_code'] = r.billing_address
+                    del df_mtrl_info_ans
+                    del df_mst_ans
+                    del ans
+                    # 実績突合
+                    df_ans['thickness'] = df_ans['thickness'].str.replace('.0', '', regex=False)
+                    df_ans['size'] = df_ans['thickness'] + "*" + df_ans['width'] + "*" + df_ans['length']
+                    df['size'] = ""
+                    for r in df_ans.itertuples():
+                        df.loc[(df['delivery_number'] == r.delivery_number), 'thickness'] = r.thickness
+                        df.loc[(df['delivery_number'] == r.delivery_number), 'size'] = r.size
+                    for r in df_acc.itertuples():
+                        size = str(r.size).replace("*ｱｴﾝ", "").replace("(3%)", "")
+                        ans = df[(df['size'] == size) & (df['delivery_date_claim'] == r.receipt_date)]
+                        if not ans.empty:
+                            df.loc[(df['size'] == size) & (df['delivery_date_claim'] == r.receipt_date), 'delivery_date_hst'] = r.receipt_date
+                            df.loc[(df['size'] == size) & (df['delivery_date_claim'] == r.receipt_date), 'sheets_quantity_hst'] = r.quantity_2
+                            df.loc[(df['size'] == size) & (df['delivery_date_claim'] == r.receipt_date), 'weight_quantity_hst'] = r.quantity_1
+                    df['weight_quantity_hst'] = df['weight_quantity_hst'].fillna(0)
+                    for r in df_ans.itertuples():
+                        if float(r.weight_quantity_hst) != 0:
+                            if float(r.weight_quantity_claim) == float(r.weight_quantity_hst):
+                                if r.delivery_date_claim == r.delivery_date_hst:
+                                    df.loc[(df['voucher_number'] == r.voucher_number), 'claim_check'] = "確認済"
+                                    df.loc[(df['voucher_number'] == r.voucher_number), 'processor'] = "SYSTEM"
+                                    df.loc[(df['voucher_number'] == r.voucher_number), 'processing_date'] = dt
+                    for r in df_acc.itertuples():
+                        df.loc[(df['weight_quantity_claim'] == r.quantity_1) & (df['delivery_date_claim'] == r.receipt_date - datetime.timedelta(days=1)), 'delivery_date_hst'] = r.receipt_date
+                        df.loc[(df['weight_quantity_claim'] == r.quantity_1) & (df['delivery_date_claim'] == r.receipt_date - datetime.timedelta(days=1)), 'sheets_quantity_hst'] = r.quantity_2
+                        df.loc[(df['weight_quantity_claim'] == r.quantity_1) & (df['delivery_date_claim'] == r.receipt_date - datetime.timedelta(days=1)), 'weight_quantity_hst'] = r.quantity_1
+                        df.loc[(df['weight_quantity_claim'] == r.quantity_1) & (df['delivery_date_claim'] == r.receipt_date - datetime.timedelta(days=1)), 'claim_check'] = "確認済"
+                        df.loc[(df['weight_quantity_claim'] == r.quantity_1) & (df['delivery_date_claim'] == r.receipt_date - datetime.timedelta(days=1)), 'processor'] = "SYSTEM"
+                        df.loc[(df['weight_quantity_claim'] == r.quantity_1) & (df['delivery_date_claim'] == r.receipt_date - datetime.timedelta(days=1)), 'processing_date'] = dt
+                    del df_ans
+                    del ans
+                    df = df.drop(columns=['size'], axis=1)
+            if site == "1:ALL" or site == "5:ユニプレス":
+                df_ans = df[(df['site'] == "5:ユニプレス")]
+                if not df_ans.empty:
+                    # 材料情報追記
+                    for r in df_mtrl_info.itertuples():
+                        ans = df_ans[(df_ans['mtrl_code'] == r.material_code)]
+                        if not ans.empty:
+                            df.loc[(df['mtrl_code'] == r.material_code), 'supplier_code'] = "7525"
+                            df.loc[(df['mtrl_code'] == r.material_code), 'supplier_name'] = "ユニプレス九州"
+                            df.loc[(df['mtrl_code'] == r.material_code), 'location_name'] = r.delivery_destination
+                            df.loc[(df['mtrl_code'] == r.material_code), 'parts_no'] = r.parts_no
+                            df.loc[(df['mtrl_code'] == r.material_code), 'mtrl_standard'] = r.standard
+                            df.loc[(df['mtrl_code'] == r.material_code), 'thickness'] = str(r.thickness)
+                            df.loc[(df['mtrl_code'] == r.material_code), 'width'] = str(r.width)
+                            df.loc[(df['mtrl_code'] == r.material_code), 'length'] = str(r.length)
+                    for r in df_info.itertuples():
+                        ans = df_ans[(df_ans['mtrl_code'] == r.mtrl_code)]
+                        if not ans.empty:
+                            df.loc[(df['mtrl_code'] == r.mtrl_code), 'claim_price_hst'] = float(r.new_material_price)
+                            df.loc[(df['mtrl_code'] == r.mtrl_code), 'location_code'] = r.billing_address
+                    del ans
+                    # 実績突合
+                    df_order_ans = df_order.fillna("")
+                    df_order_ans = df_order_ans[(df_order_ans['order_id'].str.startswith('yuni'))]
+                    df_order_ans.loc[(df_order_ans['deadline_change'] != ""), 'deadline'] = df_order_ans['deadline_change']
+                    df_order_ans.loc[(df_order_ans['delivery_date'] != ""), 'deadline'] = df_order_ans['delivery_date']
+                    for i, r in enumerate(df_order_ans.itertuples()):
+                        if str(r.quantity_achievements) != "":
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_hst'] == r.deadline), 'weight_quantity_claim'] = float(r.quantity_achievements)
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_hst'] == r.deadline), 'delivery_date_claim'] = r.deadline
+                        elif str(r.quantity_change) != "":
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_hst'] == r.deadline), 'weight_quantity_claim'] = float(r.quantity_change)
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_hst'] == r.deadline), 'delivery_date_claim'] = r.deadline
+                        else:
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_hst'] == r.deadline), 'weight_quantity_claim'] = r.quantity
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_hst'] == r.deadline), 'delivery_date_claim'] = r.deadline
+                    del df_order_ans
+                    df['weight_quantity_claim'] = df['weight_quantity_claim'].fillna(0)
+                    df['weight_quantity_hst'] = df['weight_quantity_hst'].fillna(0)
+                    for r in df_ans.itertuples():
+                        if float(r.weight_quantity_claim) != 0:
+                            if float(r.weight_quantity_claim) == float(r.weight_quantity_hst):
+                                df.loc[(df['delivery_number'] == r.delivery_number), 'claim_check'] = "確認済"
+                                df.loc[(df['delivery_number'] == r.delivery_number), 'processor'] = "SYSTEM"
+                                df.loc[(df['delivery_number'] == r.delivery_number), 'processing_date'] = dt
+            if site == "1:ALL" or site == "6:ユニプレス_カヤ" or site == "6:ユニプレス_井口" or site == "6:ユニプレス_サンテック":
+                if site == "1:ALL":
+                    df_ans = df[(df['site'].str.contains("ユニプレス_", case=False))]
+                else:
+                    df_ans = df[(df['site'] == site)]
+                if not df_ans.empty:
+                    for r in df_mtrl_info.itertuples():
+                        ans = df_ans[(df_ans['mtrl_code'] == r.material_code)]
+                        if not ans.empty:
+                            df.loc[(df['mtrl_code'] == r.material_code), 'supplier_code'] = "7525"
+                            df.loc[(df['mtrl_code'] == r.material_code), 'supplier_name'] = "ユニプレス九州"
+                            df.loc[(df['mtrl_code'] == r.material_code), 'location_name'] = r.delivery_destination
+                    for r in df_info.itertuples():
+                        ans = df_ans[(df_ans['mtrl_code'] == r.mtrl_code)]
+                        if not ans.empty:
+                            df.loc[(df['mtrl_code'] == r.mtrl_code), 'claim_price_hst'] = float(r.new_material_price)
+                            df.loc[(df['mtrl_code'] == r.mtrl_code), 'location_code'] = str(r.billing_address)
+                    df_ans['claim_price_claim'] = df_ans['claim_price_claim'].fillna(0)
+                    df_ans['weight_quantity_claim'] = df_ans['weight_quantity_claim'].fillna(0)
+                    df_ans['claim_money'] = df_ans['claim_price_claim'] * df_ans['weight_quantity_claim']
+                    df_ans['claim_money'] = df_ans['claim_money'].fillna(0)
+                    df_ans['claim_money'] = df_ans['claim_money'].apply(dec_0)
+                    for r in df_ans.itertuples():
+                        df.loc[(df['delivery_number'] == r.delivery_number), 'claim_price_claim'] = r.claim_price_claim
+                        df.loc[(df['delivery_number'] == r.delivery_number), 'weight_quantity_claim'] = r.weight_quantity_claim
+                        df.loc[(df['delivery_number'] == r.delivery_number), 'claim_money'] = r.claim_money
+                    # 実績突合
+                    df_acc_ans = df_acc[(df_acc['material_code'].str.startswith('U'))]
+                    df_acc_ans = df_acc_ans.fillna("")
+                    for r in df_acc_ans.itertuples():
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date), 'delivery_date_hst'] = r.receipt_date
+                        df_ans.loc[(df_ans['mtrl_code'] == r.material_code) & (df_ans['delivery_date_claim'] == r.receipt_date), 'delivery_date_hst'] = r.receipt_date
+                        if r.unit_2 != "kg":
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date), 'sheets_quantity_hst'] = r.quantity_2
+                            df_ans.loc[(df_ans['mtrl_code'] == r.material_code) & (df_ans['delivery_date_claim'] == r.receipt_date), 'sheets_quantity_hst'] = r.quantity_2
+                        df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date), 'weight_quantity_hst'] = r.quantity_1
+                        df_ans.loc[(df_ans['mtrl_code'] == r.material_code) & (df_ans['delivery_date_claim'] == r.receipt_date), 'weight_quantity_hst'] = r.quantity_1
+                    del df_acc_ans
+                    df['weight_quantity_claim'] = df['weight_quantity_claim'].fillna(0)
+                    df['weight_quantity_hst'] = df['weight_quantity_hst'].fillna(0)
+                    df_ans['weight_quantity_claim'] = df_ans['weight_quantity_claim'].fillna(0)
+                    df_ans['weight_quantity_hst'] = df_ans['weight_quantity_hst'].fillna(0)
+                    for r in df_ans.itertuples():
+                        if float(r.weight_quantity_claim) != 0:
+                            if float(r.weight_quantity_claim) == float(r.weight_quantity_hst):
+                                if r.delivery_date_claim == r.delivery_date_hst:
+                                    df.loc[(df['mtrl_code'] == r.mtrl_code) & (df['delivery_date_claim'] == r.delivery_date_claim), 'claim_check'] = "確認済"
+                                    df.loc[(df['mtrl_code'] == r.mtrl_code) & (df['delivery_date_claim'] == r.delivery_date_claim), 'processor'] = "SYSTEM"
+                                    df.loc[(df['mtrl_code'] == r.mtrl_code) & (df['delivery_date_claim'] == r.delivery_date_claim), 'processing_date'] = dt
+            if site == "1:ALL" or site == "9:マツダ":
+                df_ans = df[(df['site'] == "9:マツダ")]
+                if not df_ans.empty:
+                    # 材料情報追記
+                    for r in df_mtrl_info.itertuples():
+                        ans = df_ans[(df_ans['mtrl_code'] == r.material_code)]
+                        if not ans.empty:
+                            df.loc[(df['mtrl_code'] == r.material_code), 'supplier_code'] = "1000"
+                            df.loc[(df['mtrl_code'] == r.material_code), 'supplier_name'] = "マツダ"
+                            df.loc[(df['mtrl_code'] == r.material_code), 'location_name'] = r.delivery_destination
+                            df.loc[(df['mtrl_code'] == r.material_code), 'parts_no'] = r.parts_no
+                            df.loc[(df['mtrl_code'] == r.material_code), 'mtrl_standard'] = r.standard
+                            df.loc[(df['mtrl_code'] == r.material_code), 'thickness'] = str(r.thickness)
+                            df.loc[(df['mtrl_code'] == r.material_code), 'width'] = str(r.width)
+                            df.loc[(df['mtrl_code'] == r.material_code), 'length'] = str(r.length)
+                    del ans
+                    # 実績突合
+                    for r in df_acc.itertuples():
+                        ans = df[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date)]
+                        if not ans.empty:
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date), 'delivery_date_hst'] = r.receipt_date
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date), 'sheets_quantity_hst'] = r.quantity_2
+                            df.loc[(df['mtrl_code'] == r.material_code) & (df['delivery_date_claim'] == r.receipt_date), 'weight_quantity_hst'] = r.quantity_1
+                            df_ans.loc[(df_ans['mtrl_code'] == r.material_code) & (df_ans['delivery_date_claim'] == r.receipt_date), 'delivery_date_hst'] = r.receipt_date
+                            df_ans.loc[(df_ans['mtrl_code'] == r.material_code) & (df_ans['delivery_date_claim'] == r.receipt_date), 'sheets_quantity_hst'] = r.quantity_2
+                            df_ans.loc[(df_ans['mtrl_code'] == r.material_code) & (df_ans['delivery_date_claim'] == r.receipt_date), 'weight_quantity_hst'] = r.quantity_1
+                    df['weight_quantity_claim'] = df['weight_quantity_claim'].fillna(0)
+                    df['weight_quantity_hst'] = df['weight_quantity_hst'].fillna(0)
+                    df_ans['weight_quantity_claim'] = df_ans['weight_quantity_claim'].fillna(0)
+                    df_ans['weight_quantity_hst'] = df_ans['weight_quantity_hst'].fillna(0)
+                    for r in df_ans.itertuples():
+                        if float(r.weight_quantity_claim) != 0:
+                            if float(r.weight_quantity_claim) == float(r.weight_quantity_hst):
+                                if r.delivery_date_claim == r.delivery_date_hst:
+                                    df.loc[(df['voucher_number'] == r.voucher_number), 'claim_check'] = "確認済"
+                                    df.loc[(df['voucher_number'] == r.voucher_number), 'processor'] = "SYSTEM"
+                                    df.loc[(df['voucher_number'] == r.voucher_number), 'processing_date'] = dt
+                    df_sum = df.groupby(['mtrl_code', 'delivery_date_claim'])[["sheets_quantity_claim", "weight_quantity_claim"]].sum().reset_index()
+                    for r in df_acc.itertuples():
+                        for row in df_sum.itertuples():
+                            if r.receipt_date == row.delivery_date_claim and r.material_code == row.mtrl_code:
+                                if float(r.quantity_1) == float(row.weight_quantity_claim):
+                                    df.loc[(df['mtrl_code'] == row.mtrl_code) & (df['delivery_date_claim'] == row.delivery_date_claim), 'claim_check'] = "確認済"
+                                    df.loc[(df['mtrl_code'] == row.mtrl_code) & (df['delivery_date_claim'] == row.delivery_date_claim), 'processor'] = "SYSTEM"
+                                    df.loc[(df['mtrl_code'] == row.mtrl_code) & (df['delivery_date_claim'] == row.delivery_date_claim), 'processing_date'] = dt
+                                    break
+                    del df_sum
+                    del df_acc
+                    del df_ans
+            if site == "1:ALL" or site == "11:ワイテック":
+                pass
+            df = df.fillna("")
+            col_l_up = col_l + ['processor', 'processing_date']
+            col_l_int = ['sheets_quantity_claim', 'claim_money', 'sheets_quantity_hst']
+            col_l_float = ['weight_quantity_claim', 'claim_price_claim', 'weight_quantity_hst', 'claim_price_hst']
+            col_l_date = ['delivery_date_claim', 'delivery_date_hst']
+            text_tuple = []
+            col_l_where = {'item_no': 1}
+            for r in df.itertuples():
+                val_l_where = [str(r.item_no)]
+                ans_l = []
+                for col in col_l_up:
+                    value = getattr(r, col)
+                    # colがcol_l_intに含まれる場合は整数型へ変換
+                    if col in col_l_int and value != "":
+                        ans_l.append(int(float(value)))
+                    # colがcol_l_floatに含まれる場合は浮動小数点型へ変換
+                    elif col in col_l_float and value != "":
+                        ans_l.append(float(value))
+                    # colがcol_l_dateに含まれる場合はそのまま追加
+                    elif col in col_l_date and value != "":
+                        if pd.isna(value):  # NaT や NaN を None に変換
+                            ans_l.append(None)
+                        else:
+                            ans_l.append(value)
+                    else:
+                        ans_l.append(value if value != "" else None)  # 空白はNoneに変換
+                params = ans_l + val_l_where
+                text_tuple.append(tuple(params))
+            function.text_sql_bulk_update(table_name, col_l_up, text_tuple, col_l_where)
+            btn6_click()
+            mes.delete(0, tk.END)
+            mes.insert(0, "再突合が完了しました")
+            function.txt_box_val_del(mes, 5000)
+        except Exception as ex:
+            function.error_proc(ex)
+
+    table_name = "t_price.mtrl_claim"
+    table_name_hst = "t_price.mtrl_claim_hst"
+    table_name_kics = "t_price.mtrl_claim_kics"
+    table_name_hst_kics = "t_price.mtrl_claim_hst_kics"
+    table_name_info = "m_basic_unit.mtrl_claim_info_kics"
+    table_name_mtrl_info = "m_basic_unit.material_information"
+    table_name_order_hst = "t_material_order.order_hst"
+    table_name_out_acc = "t_achievements.outsourcing_material_acceptance"
+    table_name_prs_hou = "KPS1_PROD.MTRL_ACPT_RSLT_TBL"
+    table_name_prs_asa = "KPA1_PROD.MTRL_ACPT_RSLT_TBL"
+    col_l = ["item_no", "process_year", "order_number", "mtrl_code", "parts_no", "mtrl_standard", "thickness",
+             "width", "length", "delivery_date_claim", "sheets_quantity_claim", "weight_quantity_claim",
+             "claim_price_claim", "claim_money", "supplier_code", "supplier_name", "location_code",
+             "location_name", "voucher_number", "delivery_number", "delivery_date_hst", "sheets_quantity_hst",
+             "weight_quantity_hst", "claim_price_hst", "claim_check", "site"]
+    col_l_kics = ["item_no", "process_year", "supplier_code", "delivery_number", "material_code", "thickness",
+                  "width", "length", "parts_no", "parts_no_colour", "parts_no_procedure", "receipt_date",
+                  "adjustment_money", "warehousing_number", "warehousing_weight", "ws", "billing_address",
+                  "payment_destination", "destination_ms", "new_material_price", "provision_division",
+                  "shipping_price", "coil_no", "order_no_1", "construction_no_klx", "registration_date_1",
+                  "mill_symbol", "order_no_2", "remarks"]
+    sub_win, sub_frm = function.sub_win_generate_main(window, title, __file__)
+    l_tree = ["項目No", "処理年月", "注文番号", "材料コード", "部品番号", "材質", "板厚", "巾", "長さ", "納品日_請求",
+              "納品枚数_請求", "納品重量_請求", "請求単価_請求", "請求金額", "仕入先コード", "仕入先名",
+              "納品場所コード", "納品場所名", "伝票番号", "納品番号", "納品日_実績", "納品枚数_実績",
+              "納品重量_実績", "請求単価_実績", "内容確認状況", "サイト"]
+    l_tree_kics = ["項目No", "処理年月", "仕入先CD", "納品番号", "材料CD", "厚", "巾", "長さ", "部品番号",
+                   "部品番号＿色", "部品番号＿手順", "入庫日", "調整金", "入庫枚数", "入庫重量", "ワークセンタ",
+                   "請求先", "払出先", "ＭＳ搬入先", "新材単価", "支給区分", "運送単価", "コイルNo.", "注文No.",
+                   "KLX工事NO", "登録日", "ミル記号", "オーダNo.", "備考"]
+    tree = function.tk_tree(sub_frm, l_tree, 10, 50, 480, 1330, None, "D", btn3_click)
+    tb_l_1 = []
+    txt_box_l = [sub_frm, "処理年月", 15, 10, 10, 80, 30, 15, 100, 10, 100, 30]
+    tb_1 = function.txt_box(txt_box_l)
+    date = datetime.date.today()
+    year = date.year
+    month = date.month
+    day = date.day
+    date_entry = datetime.date(int(year), int(month), int(day))
+    one_months_ago = date_entry - datetime.timedelta(days=1 * 30)
+    one_months_ago = one_months_ago.strftime("%Y%m")
+    tb_1.delete(0, tk.END)
+    tb_1.insert(0, one_months_ago)
+    tb_l_1.append(tb_1)
+    txt_l = ["1:ALL", "2:伊藤忠丸紅鉄鋼", "3:住商メタルワン鋼管", "4:メタルワン西日本", "5:ユニプレス",
+             "6:ユニプレス_カヤ", "7:ユニプレス_井口", "8:ユニプレス_サンテック", "9:マツダ", "10:サンキン",
+             "11:ワイテック", "12:マツダスチール", "99:その他"]
+    list_box_l = [sub_frm, "メーカー", 15, 220, 10, 70, 30, 15, 300, 10, 220, 30, txt_l, lambda event: btn6_click(),
+                  None]
+    ct_2, cb_2 = function.list_box(list_box_l)
+    tb_l_1.append(cb_2)
+    sub_btn1 = ttk.Button(sub_frm, text="登録処理", width=100, command=btn1_click)
+    sub_btn1.place(x=1220, y=610, width=100, height=30, anchor=tk.NW)
+    sub_btn2 = ttk.Button(sub_frm, text="データ取込", width=100, command=btn5_click)
+    sub_btn2.place(x=1220, y=10, width=100, height=30, anchor=tk.NW)
+    sub_btn3 = ttk.Button(sub_frm, text="内容削除", width=100, command=btn4_click)
+    sub_btn3.place(x=20, y=610, width=100, height=30, anchor=tk.NW)
+    sub_btn4 = ttk.Button(sub_frm, text="内容追加", width=100, command=btn2_click)
+    sub_btn4.place(x=20, y=570, width=100, height=30, anchor=tk.NW)
+    bln_5 = tk.BooleanVar(master=sub_frm)
+    ck_5 = tk.Checkbutton(sub_win, text='内容確認済', variable=bln_5, font=("", 15), command=btn7_click)
+    ck_5.place(x=20, y=530, width=150, height=30, anchor=tk.NW)
+    sub_btn7 = ttk.Button(sub_frm, text="出力データ参照", width=100, command=btn9_click)
+    sub_btn7.place(x=1220, y=570, width=100, height=30, anchor=tk.NW)
+    sub_btn8 = ttk.Button(sub_frm, text="選択確認済", width=100, command=btn10_click)
+    sub_btn8.place(x=140, y=570, width=100, height=30, anchor=tk.NW)
+    sub_btn9 = ttk.Button(sub_frm, text="取込用CSVファイル", width=100, command=btn11_click)
+    sub_btn9.place(x=1100, y=10, width=100, height=30, anchor=tk.NW)
+    sub_btn10 = ttk.Button(sub_frm, text="明細再突合", width=100, command=btn12_click)
+    sub_btn10.place(x=260, y=570, width=100, height=30, anchor=tk.NW)
+    mes = ttk.Entry(sub_frm, font=("", 15))
+    mes.place(x=20, y=650, width=1300, height=30, anchor=tk.NW)

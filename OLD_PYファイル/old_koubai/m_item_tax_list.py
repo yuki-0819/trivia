@@ -1,0 +1,215 @@
+"""
+
+各種消費税設定マスター
+
+各機能で使用している項目ごとの消費税を設定し、反映させるためのマスター
+
+"""
+
+
+import threading
+import tkinter as tk
+from tkinter import ttk
+
+
+from program import mdl_function_list as function
+from program import mdl_comment_text_list as C
+
+
+def proc_open(window, title):
+
+    def item_update():
+        def go_proc():
+            lock_ans = function.interlock_search(file_name=__file__, action="start")
+            if lock_ans != "OK":
+                gui_queue.put(lambda: function.widget_conf(action="end", tb_l=tb_l, btn_l=btn_l, tree_l=tree_l))
+                function.msg_text_show(main_queue=gui_queue,
+                                       root_window=sub_win,
+                                       tb_ins=mes,
+                                       msg_text=str(lock_ans),
+                                       msg_del=False)
+                return
+            function.msg_text_show(main_queue=gui_queue,
+                                   root_window=sub_win,
+                                   tb_ins=mes,
+                                   msg_text=C.ITEM_UPDATE_START,
+                                   msg_del=False)
+            text_l = []
+            for r in tb_l:
+                text_l.append(r.get().replace('\r\n', '').replace('\n', ''))
+            if text_l[0] == '':
+                function.interlock_search(file_name=__file__, action="end")
+                gui_queue.put(lambda: function.widget_conf(action="end", tb_l=tb_l, btn_l=btn_l, tree_l=tree_l))
+                function.msg_text_show(main_queue=gui_queue,
+                                       root_window=sub_win,
+                                       tb_ins=mes,
+                                       msg_text=C.M_ITEM_TAX_LIST_1)
+                return
+            if text_l[1] == '':
+                function.interlock_search(file_name=__file__, action="end")
+                gui_queue.put(lambda: function.widget_conf(action="end", tb_l=tb_l, btn_l=btn_l, tree_l=tree_l))
+                function.msg_text_show(main_queue=gui_queue,
+                                       root_window=sub_win,
+                                       tb_ins=mes,
+                                       msg_text=C.M_ITEM_TAX_LIST_2)
+                return
+            if item == "":
+                text_dct_where = {'tax_name': text_l[0]}
+                df = function.df_read_sql_con(table_name=table_name,
+                                              text_dct_where=text_dct_where,
+                                              row_count=False)
+                if not df.empty:
+                    function.interlock_search(file_name=__file__, action="end")
+                    gui_queue.put(lambda: function.widget_conf(action="end", tb_l=tb_l, btn_l=btn_l, tree_l=tree_l))
+                    function.msg_text_show(main_queue=gui_queue,
+                                           root_window=sub_win,
+                                           tb_ins=mes,
+                                           msg_text=C.ITEM_INSERT_DOUBLE)
+                    return
+                search_d = None
+            else:
+                values = tree.item(item, "values")
+                values = list(values)
+                search_d = {'tax_name': values[0]}
+            insert_text_dct = {'tax_name': text_l[0],
+                               'tax_rate': text_l[1]}
+            try:
+                function.text_executor(table_name=table_name,
+                                       insert_text_dct=insert_text_dct,
+                                       search_columns_dct=search_d)
+            except Exception as ex:
+                function.error_proc(contents=str(ex), er_code="ER004", end_process="return")
+                function.msg_text_show(main_queue=gui_queue,
+                                       root_window=sub_win,
+                                       tb_ins=mes,
+                                       msg_text=C.DB_INSERT_ERROR,
+                                       msg_del=False)
+                return
+            df = function.df_read_sql_con(table_name=table_name,
+                                          columns=col_l,
+                                          sort_dct=sort_d,
+                                          fillna_execution=True)
+            df = function.df_rounding_off(df=df, subject_d=target_d)
+            function.interlock_search(file_name=__file__, action="end")
+            sub_win.after(0, lambda df=df: end_proc(df))
+
+        def end_proc(df):
+            function.widget_conf(action="end", tb_l=tb_l, btn_l=btn_l, tree_l=tree_l)
+            function.tk_tree_display(tree, df, None)
+            del df
+            if item != "":
+                if saved_selection:
+                    tree.selection_add(saved_selection)
+                    tree.focus(saved_selection)
+                    tree.selection_set(saved_selection)
+            function.msg_text_show(main_queue=gui_queue,
+                                   root_window=sub_win,
+                                   tb_ins=mes,
+                                   msg_text=C.ITEM_UPDATE_END)
+
+        item = tree.focus()
+        function.widget_conf(action="start", tb_l=tb_l, btn_l=btn_l, tree_l=tree_l)
+        threading.Thread(target=go_proc, daemon=True).start()
+
+    def item_del():
+        def go_proc():
+            lock_ans = function.interlock_search(file_name=__file__, action="start")
+            if lock_ans != "OK":
+                gui_queue.put(lambda: function.widget_conf(action="end", tb_l=tb_l, btn_l=btn_l, tree_l=tree_l))
+                function.msg_text_show(main_queue=gui_queue,
+                                       root_window=sub_win,
+                                       tb_ins=mes,
+                                       msg_text=str(lock_ans),
+                                       msg_del=False)
+                return
+            function.msg_text_show(main_queue=gui_queue,
+                                   root_window=sub_win,
+                                   tb_ins=mes,
+                                   msg_text=C.ITEM_DELETE_START,
+                                   msg_del=False)
+            c_name_l = ["tax_name"]
+            val_l = [0]
+            ans = function.tree_item_del(C.ITEM_DELETE_CHECK, table_name, c_name_l, val_l, tree)
+            if ans != "OK":
+                function.interlock_search(file_name=__file__, action="end")
+                gui_queue.put(lambda: function.widget_conf(action="end", tb_l=tb_l, btn_l=btn_l, tree_l=tree_l))
+                function.msg_text_show(main_queue=gui_queue,
+                                       root_window=sub_win,
+                                       tb_ins=mes,
+                                       msg_text=str(ans))
+                return
+            df = function.df_read_sql_con(table_name=table_name,
+                                          columns=col_l,
+                                          sort_dct=sort_d,
+                                          fillna_execution=True)
+            df = function.df_rounding_off(df=df, subject_d=target_d)
+            sub_win.after(0, lambda df=df: end_proc(df))
+
+        def end_proc(df):
+            function.widget_conf(action="end", tb_l=tb_l, btn_l=btn_l, tree_l=tree_l)
+            function.tk_tree_display(tree, df, None)
+            del df
+            for i, r in enumerate(tb_l):
+                r.delete(0, tk.END)
+            function.interlock_search(file_name=__file__, action="end")
+            function.msg_text_show(main_queue=gui_queue,
+                                   root_window=sub_win,
+                                   tb_ins=mes,
+                                   msg_text=C.ITEM_DELETE_STOP)
+
+        function.widget_conf(action="start", tb_l=tb_l, btn_l=btn_l, tree_l=tree_l)
+        threading.Thread(target=go_proc, daemon=True).start()
+
+    def on_select(ev):
+        item = tree.focus()
+        if item == "":
+            return
+        values = tree.item(item, "values")
+        values = list(values)
+        global saved_selection
+        saved_selection = tree.selection()
+        for i, r in enumerate(tb_l):
+            r.delete(0, tk.END)
+            r.insert(0, values[i])
+
+    table_name = 'm_code.item_tax_list'
+    col_l = 'tax_name, tax_rate'
+    sub_win, sub_frm = function.sub_win_generate_main(window, title, __file__)
+    gui_queue = function.queue_generate(root_window=sub_win)
+    tb_l = []
+    btn_l = []
+    tree_l = []
+    text_label = ["消費税対象名", "税率"]
+    y = 0
+    for r in text_label:
+        txt_box_l = [sub_frm, r, 15, 800, 10 + y, 150, 30, 15, 1000, 10 + y, 250, 30]
+        tb = function.txt_box(txt_box_l)
+        tb_l.append(tb)
+        y += 40
+    sort_d = {'tax_name': True}
+    df = function.df_read_sql_con(table_name=table_name,
+                                  columns=col_l,
+                                  sort_dct=sort_d,
+                                  fillna_execution=True)
+    target_d = {'tax_rate': 0.01}
+    df = function.df_rounding_off(df=df, subject_d=target_d)
+    tree = function.tk_tree(window=sub_frm,
+                            tree_lst=text_label,
+                            x=10,
+                            y=10,
+                            height=620,
+                            width=780,
+                            df=df,
+                            bind="S",
+                            btn=on_select)
+    del df
+    tree_l.append(tree)
+    sub_btn1 = ttk.Button(sub_frm, text="追加・修正", width=100, command=item_update)
+    sub_btn1.place(x=1220, y=560, width=100, height=30, anchor=tk.NW)
+    sub_btn1.bind("<Return>", lambda event: item_update())
+    btn_l.append(sub_btn1)
+    sub_btn3 = ttk.Button(sub_frm, text="削除", width=100, command=item_del)
+    sub_btn3.place(x=1220, y=600, width=100, height=30, anchor=tk.NW)
+    btn_l.append(sub_btn3)
+    mes = ttk.Entry(sub_frm, font=("", 15))
+    mes.place(x=20, y=650, width=1300, height=30, anchor=tk.NW)
